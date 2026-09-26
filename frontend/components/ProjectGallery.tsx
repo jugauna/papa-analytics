@@ -1,0 +1,134 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { SessionBar } from "@/components/SessionBar";
+import { api } from "@/lib/api";
+import type { AuthUser, Project } from "@/lib/types";
+
+export function ProjectGallery() {
+  const router = useRouter();
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const [backendOk, setBackendOk] = useState<boolean | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
+
+  async function load() {
+    try {
+      await api.health();
+      setBackendOk(true);
+      const me = await api.me();
+      setUser(me);
+      setProjects(await api.listProjects());
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "";
+      if (message.toLowerCase().includes("sesión") || message.toLowerCase().includes("iniciá")) {
+        router.replace("/login");
+        return;
+      }
+      setBackendOk(false);
+      setError("No se pudo conectar. ¿Está Docker en marcha?");
+    }
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const canEdit = user?.role === "admin" || user?.role === "editor";
+
+  async function create() {
+    const project = await api.createProject(name.trim() || "Proyecto sin nombre");
+    router.push(`/projects/${project.id}`);
+  }
+
+  return (
+    <div className="min-h-screen bg-ink-900">
+      <header className="flex items-center justify-between border-b border-ink-700 px-6 py-3">
+        <div className="flex items-center gap-3">
+          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-emerald-600 text-sm font-semibold">
+            P
+          </div>
+          <div>
+            <div className="text-sm font-medium tracking-wide">Papa Analytics</div>
+            <div className="text-[11px] text-zinc-500">GIS local para papa</div>
+          </div>
+        </div>
+        <div className="flex items-center gap-4">
+          <div className="text-[11px] text-zinc-500">
+            {backendOk === null ? "Conectando…" : backendOk ? "En línea" : "Offline"}
+          </div>
+          {user && <SessionBar user={user} />}
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-6 py-8">
+        <div className="mb-6 flex items-end justify-between">
+          <div>
+            <h1 className="text-xl font-medium">Todos los proyectos</h1>
+            <p className="mt-1 text-sm text-zinc-500">
+              Importá un GeoTIFF o creá una muestra para probar el visor.
+            </p>
+          </div>
+          {canEdit && (
+            <div className="flex gap-2">
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Nombre del proyecto"
+                className="h-9 w-56 rounded-md border border-ink-600 bg-ink-800 px-3 text-sm outline-none focus:border-zinc-400"
+              />
+              <button
+                onClick={create}
+                className="h-9 rounded-md bg-white px-4 text-sm font-medium text-ink-900"
+              >
+                Nuevo proyecto
+              </button>
+            </div>
+          )}
+        </div>
+
+        {error && <p className="mb-4 text-sm text-red-400">{error}</p>}
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {projects.map((project) => (
+            <a
+              key={project.id}
+              href={`/projects/${project.id}`}
+              className="rounded-xl border border-ink-700 bg-ink-800 p-4 text-left transition hover:border-zinc-500"
+            >
+              <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-lg bg-ink-700">
+                <CubeIcon />
+              </div>
+              <div className="text-sm font-medium">{project.name}</div>
+              <div className="mt-1 text-[11px] text-zinc-500">
+                {project.has_orthomosaic
+                  ? `${project.layer_count} capas · ${project.zone_count} zonas`
+                  : "A este proyecto le faltan datos"}
+              </div>
+            </a>
+          ))}
+          {canEdit && (
+            <button
+              onClick={create}
+              className="flex min-h-[160px] items-center justify-center rounded-xl border border-dashed border-ink-600 text-sm text-zinc-400 hover:border-zinc-400"
+            >
+              + Nuevo proyecto
+            </button>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function CubeIcon() {
+  return (
+    <svg width="36" height="36" viewBox="0 0 36 36" fill="none">
+      <path d="M18 4l12 7v14L18 32 6 25V11l12-7z" stroke="#e4e4e7" strokeWidth="1.6" />
+      <path d="M18 18l12-7M18 18v14M18 18L6 11" stroke="#e4e4e7" strokeWidth="1.6" />
+      <path d="M22 10l8 12-10 4" fill="#22c55e" opacity="0.9" />
+    </svg>
+  );
+}

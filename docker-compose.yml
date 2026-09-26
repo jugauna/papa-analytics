@@ -1,0 +1,75 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./data:/data
+      - "./Datos crudos/LOTE OTAMENDI/DJI_202609171110_001_DJISmartFarmWeb-Otamendi:/data/incoming/LOTE_OTAMENDI:ro"
+    environment:
+      DATA_DIR: /data
+      DATABASE_URL: sqlite:////data/papa.db
+      TITILER_INTERNAL_URL: http://titiler:80
+      BACKEND_PUBLIC_URL: http://backend:8000
+      NODEODM_URL: http://nodeodm:3000
+      MPLBACKEND: Agg
+      AUTH_SECRET: ${AUTH_SECRET:-dev-change-me}
+      BOOTSTRAP_ADMIN_USER: ${BOOTSTRAP_ADMIN_USER:-admin}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      SESSION_DAYS: ${SESSION_DAYS:-14}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+
+  titiler:
+    image: ghcr.io/developmentseed/titiler:0.18.5
+    ports:
+      - "127.0.0.1:8080:80"
+    restart: unless-stopped
+    environment:
+      TITILER_API_CORS_ORIGINS: "*"
+      TITILER_API_CORS_ALLOW_METHODS: "*"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:80/')"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  frontend:
+    build:
+      context: ./frontend
+    ports:
+      - "3000:3000"
+    environment:
+      BACKEND_URL: http://backend:8000
+      TITILER_URL: http://titiler:80
+    depends_on:
+      - backend
+      - titiler
+
+  # Fotogrametría: solo se levanta con
+  #   docker compose --profile odm up -d
+  # WSL2: C:\Users\<user>\.wslconfig → memory=24GB (esta Slim tiene 32 GB).
+  nodeodm:
+    profiles: ["odm"]
+    image: opendronemap/nodeodm:latest
+    ports:
+      - "127.0.0.1:3001:3000"
+    command: --port 3000 --max_concurrency 4
+    volumes:
+      - odm_data:/var/www/data
+    restart: unless-stopped
+    mem_limit: 20g
+    cpus: 6.0
+
+volumes:
+  odm_data: {}

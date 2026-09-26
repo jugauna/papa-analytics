@@ -1,0 +1,703 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, geodesicAreaM2, ringRadiusM } from "@/lib/api";
+import type {
+  AuthUser,
+  DrawTool,
+  Histogram,
+  IncomingFolder,
+  Layer,
+  OdmJob,
+  OdmStatus,
+  Project,
+  Zone,
+  ZoneStats,
+} from "@/lib/types";
+import { formatElapsed, jobElapsedSeconds } from "@/lib/time";
+import { SessionBar } from "./SessionBar";
+import { Inspector } from "./map/Inspector";
+import { LayerPanel } from "./map/LayerPanel";
+
+const MapCanvas = dynamic(() => import("./map/MapCanvas").then((m) => m.MapCanvas), {
+  ssr: false,
+});
+
+type CaptureHandle = {
+  capture: () => string | null;
+};
+
+export function ProjectWorkspace({ projectId }: { projectId: string }) {
+  const [project, setProject] = useState<Project | null>(null);
+  const [zones, setZones] = useState<Zone[]>([]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState("");
+  const [tab, setTab] = useState<"visual" | "anotaciones" | "info" | "reporte">("visual");
+  const [tool, setTool] = useState<DrawTool>("pan");
+  const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
+  const [opacity, setOpacity] = useState(1);
+  const [visible, setVisible] = useState<Record<string, boolean>>({
+    orthomosaic: true,
+    dsm: false,
+    vari: false,
+    tgi: false,
+  });
+  const [draftGeom, setDraftGeom] = useState<GeoJSON.Polygon | null>(null);
+  const [draftName, setDraftName] = useState("ÁREA");
+  const [draftColor, setDraftColor] = useState("#f472b6");
+  const [draftDesc, setDraftDesc] = useState("");
+  const [histogram, setHistogram] = useState<Histogram | null>(null);
+  const [variRange, setVariRange] = useState<[number, number]>([-0.4, 0.4]);
+  const [colormap, setColormap] = useState("rdylgn");
+  const [solid, setSolid] = useState(false);
+  const [equalize, setEqualize] = useState(false);
+  const [stats, setStats] = useState<Record<string, ZoneStats>>({});
+  const [notes, setNotes] = useState("");
+  const [weatherSky, setWeatherSky] = useState("");
+  const [showIndex, setShowIndex] = useState(false);
+  const [showFlight, setShowFlight] = useState(false);
+  const [wantVari, setWantVari] = useState(true);
+  const [wantTgi, setWantTgi] = useState(false);
+  const [odm, setOdm] = useState<OdmStatus | null>(null);
+  const [incoming, setIncoming] = useState<IncomingFolder[]>([]);
+  const [preset, setPreset] = useState("rapido");
+  const [selectedIncoming, setSelectedIncoming] = useState("");
+  const [flightFiles, setFlightFiles] = useState<File[]>([]);
+  const [job, setJob] = useState<OdmJob | null>(null);
+  const [clock, setClock] = useState(() => Date.now());
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const mapRef = useRef<CaptureHandle | null>(null);
+  const canEdit = user?.role === "admin" || user?.role === "editor";
+
+  const layers = project?.layers ?? [];
+  const layerByKind = useMemo(() => {
+    const map: Partial<Record<string, Layer>> = {};
+    for (const layer of layers) map[layer.kind] = layer;
+    return map;
+  }, [layers]);
+
+  const load = useCallback(async () => {
+    const [proj, z] = await Promise.all([api.getProject(projectId), api.listZones(projectId)]);
+    setProject(proj);
+    setZones(z);
+    setNotes(proj.notes || "");
+    setWeatherSky(proj.weather_sky || "");
+    if (proj.has_vari) {
+      setVisible((v) => ({ ...v, vari: true }));
+      const vari = proj.layers?.find((l) => l.kind === "vari");
+      if (vari) setVariRange([vari.value_min, vari.value_max]);
+    }
+  }, [projectId]);
+
+  useEffect(() => {
+    api
+      .me()
+      .then(setUser)
+      .catch(() => {
+        window.location.href = "/login";
+      });
+    load().catch((err) => setError(err.message));
+    api
+      .listOdmJobs(projectId)
+      .then((jobs) => {
+        const latest = jobs[0] || null;
+        setJob(latest);
+        if (latest?.status === "failed") {
+          setShowFlight(true);
+          setError(
+            `Falló a los ${formatElapsed(jobElapsedSeconds(latest))}. ${latest.message || "Error al procesar el vuelo"}`,
+          );
+        }
+      })
+      .catch(() => undefined);
+  }, [load, projectId]);
+
+  useEffect(() => {
+    if (!showFlight) return;
+    api.odmStatus().then(setOdm).catch(() => undefined);
+    api.odmIncoming().then((res) => setIncoming(res.folders)).catch(() => undefined);
+  }, [showFlight]);
+
+  useEffect(() => {
+    if (!job || ["completed", "failed", "canceled"].includes(job.status)) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const next = await api.getOdmJob(projectId, job.id);
+        setJob(next);
+        setBusy(
+          next.status === "completed"
+            ? ""
+            : `${next.message || "Procesando vuelo…"} (${Math.round(next.progress)}%)`,
+        );
+        if (next.status === "completed") {
+          await load();
+          setVisible((v) => ({ ...v, orthomosaic: true }));
+          setShowFlight(true);
+          setBusy("");
+          setError("");
+        }
+        if (next.status === "failed") {
+          setShowFlight(true);
+          setBusy("");
+          setError(
+            `Falló a los ${formatElapsed(jobElapsedSeconds(next))}. ${next.message || "Error al procesar el vuelo"}`,
+          );
+        }
+        if (next.status === "canceled") {
+          setBusy("");
+        }
+      } catch {
+        /* keep polling */
+      }
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [job?.id, job?.status, load, projectId]);
+
+  useEffect(() => {
+    if (!job || ["completed", "failed", "canceled"].includes(job.status)) return;
+    const id = window.setInterval(() => setClock(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [job?.id, job?.status]);
+
+  useEffect(() => {
+    if (draftGeom) setTab("anotaciones");
+  }, [draftGeom]);
+
+  const boundaryId = zones.find((z) => z.role === "boundary")?.id;
+
+  useEffect(() => {
+    if (!layerByKind.vari) return;
+    const timer = window.setTimeout(() => {
+      api
+        .histogram(projectId, "vari", variRange[0], variRange[1])
+        .then(setHistogram)
+        .catch(() => undefined);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [projectId, layerByKind.vari?.id, boundaryId, variRange]);
+
+  async function rename(name: string) {
+    const updated = await api.updateProject(projectId, { name });
+    setProject((p) => (p ? { ...p, name: updated.name } : p));
+  }
+
+  async function upload(file: File, kind: "orthomosaic" | "dsm") {
+    setBusy(kind === "orthomosaic" ? "Importando ortomosaico…" : "Importando DSM…");
+    setError("");
+    try {
+      await api.uploadRaster(projectId, file, kind);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al importar");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function sample() {
+    setBusy("Generando mosaico de prueba…");
+    try {
+      await api.createSample(projectId);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  function onPickFiles(list: FileList | null) {
+    const files = list ? Array.from(list) : [];
+    setFlightFiles(files);
+    setSelectedIncoming("");
+  }
+
+  async function startFlight() {
+    setError("");
+    setBusy("Enviando vuelo a NodeODM…");
+    try {
+      const created = await api.startOdmJob(projectId, {
+        preset,
+        files: selectedIncoming ? [] : flightFiles,
+        incoming: selectedIncoming || undefined,
+      });
+      setJob(created);
+      setShowFlight(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo iniciar el vuelo");
+      setBusy("");
+    }
+  }
+
+  async function cancelFlight() {
+    if (!job) return;
+    const next = await api.cancelOdmJob(projectId, job.id);
+    setJob(next);
+    setBusy("");
+  }
+
+  async function generateIndex() {
+    const indices = [...(wantVari ? ["vari"] : []), ...(wantTgi ? ["tgi"] : [])];
+    if (!indices.length) return;
+    setBusy("Generando índices…");
+    try {
+      await api.generateIndices(projectId, indices);
+      await load();
+      setVisible((v) => ({ ...v, vari: wantVari, tgi: wantTgi && !wantVari }));
+      setShowIndex(false);
+      setTab("visual");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al generar índice");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function persistDraft(role: "annotation" | "boundary") {
+    if (!draftGeom) return;
+    const isLote = role === "boundary";
+    const zone = await api.createZone(projectId, {
+      name: isLote && (draftName === "ÁREA" || draftName === "CÍRCULO") ? "LOTE" : draftName,
+      role,
+      color: isLote ? "#ffffff" : draftColor,
+      description: draftDesc,
+      geojson: draftGeom,
+    });
+    setZones((list) => {
+      const next = isLote ? list.map((z) => (z.role === "boundary" ? { ...z, role: "annotation" as const } : z)) : list;
+      return [...next.filter((z) => z.id !== zone.id), zone];
+    });
+    setDraftGeom(null);
+    setDraftName("ÁREA");
+    setDraftDesc("");
+    setTool("pan");
+    setSelectedZoneId(zone.id);
+    setTab("anotaciones");
+    if (layerByKind.vari) {
+      const s = await api.zoneStats(projectId, zone.id, "vari");
+      setStats((prev) => ({ ...prev, [zone.id]: s }));
+      api.histogram(projectId, "vari").then(setHistogram).catch(() => undefined);
+    }
+  }
+
+  async function saveDraft() {
+    await persistDraft("annotation");
+  }
+
+  async function saveLote() {
+    await persistDraft("boundary");
+  }
+
+  async function importLote(file: File) {
+    setBusy("Importando lote…");
+    setError("");
+    try {
+      const zone = await api.importBoundary(projectId, file);
+      setZones((list) => [...list.filter((z) => z.role !== "boundary"), zone]);
+      setSelectedZoneId(zone.id);
+      setTab("anotaciones");
+      if (layerByKind.vari) {
+        api.histogram(projectId, "vari").then(setHistogram).catch(() => undefined);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo importar el lote");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function exportZones() {
+    try {
+      const fc = await api.exportZones(projectId);
+      const blob = new Blob([JSON.stringify(fc, null, 2)], { type: "application/geo+json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${project?.name || "lote"}.geojson`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo exportar");
+    }
+  }
+
+  async function promoteBoundary(id: string) {
+    const zone = await api.setBoundary(projectId, id);
+    setZones((list) => list.map((item) => (item.id === zone.id ? zone : item.role === "boundary" ? { ...item, role: "annotation" } : item)));
+    setSelectedZoneId(zone.id);
+    if (layerByKind.vari) {
+      api.histogram(projectId, "vari").then(setHistogram).catch(() => undefined);
+    }
+  }
+
+  async function detectLote() {
+    setBusy("Detectando lote…");
+    setError("");
+    try {
+      const zone = await api.autoBoundary(projectId);
+      setZones((list) => [...list.filter((z) => z.role !== "boundary"), zone]);
+      setSelectedZoneId(zone.id);
+      setTab("anotaciones");
+      if (layerByKind.vari) {
+        api.histogram(projectId, "vari").then(setHistogram).catch(() => undefined);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo detectar el lote");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function generateReading(recipe: "barbecho" | "pastizal" | "papa") {
+    setBusy("Generando lectura…");
+    setError("");
+    try {
+      const created = await api.readingZones(projectId, recipe);
+      setZones((list) => [...list.filter((z) => z.role !== "vari_class"), ...created]);
+      setVisible((v) => ({ ...v, vari: true }));
+      setTab("anotaciones");
+      if (layerByKind.vari) {
+        const next: Record<string, ZoneStats> = {};
+        await Promise.all(
+          created.map(async (zone) => {
+            next[zone.id] = await api.zoneStats(projectId, zone.id, "vari");
+          }),
+        );
+        setStats((prev) => ({ ...prev, ...next }));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo generar la lectura");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function generateVariZones() {
+    setBusy("Generando zonas VARI…");
+    setError("");
+    try {
+      const created = await api.autoVariZones(projectId);
+      setZones((list) => [...list.filter((z) => z.role !== "vari_class"), ...created]);
+      setVisible((v) => ({ ...v, vari: true }));
+      setTab("anotaciones");
+      if (layerByKind.vari) {
+        const next: Record<string, ZoneStats> = {};
+        await Promise.all(
+          created.map(async (zone) => {
+            next[zone.id] = await api.zoneStats(projectId, zone.id, "vari");
+          }),
+        );
+        setStats((prev) => ({ ...prev, ...next }));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudieron generar las zonas");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function removeZone(id: string) {
+    await api.deleteZone(projectId, id);
+    setZones((list) => list.filter((z) => z.id !== id));
+    if (selectedZoneId === id) setSelectedZoneId(null);
+  }
+
+  async function updateZoneGeom(id: string, geom: GeoJSON.Polygon) {
+    const zone = await api.updateZone(projectId, id, { geojson: geom });
+    setZones((list) => list.map((item) => (item.id === id ? zone : item)));
+    if (layerByKind.vari) {
+      const s = await api.zoneStats(projectId, zone.id, "vari");
+      setStats((prev) => ({ ...prev, [zone.id]: s }));
+    }
+  }
+
+  async function exportPdf() {
+    setBusy("Generando PDF…");
+    try {
+      await api.updateProject(projectId, { notes });
+      const blob = await api.reportPdf(projectId, {
+        notes,
+        include_rgb: true,
+        include_vari: Boolean(layerByKind.vari),
+        include_dsm: Boolean(layerByKind.dsm),
+        rgb_image: mapRef.current?.capture() ?? null,
+        vari_min: variRange[0],
+        vari_max: variRange[1],
+        colormap,
+        weather_sky: weatherSky,
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${project?.name || "informe"}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error PDF");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  const draftArea = draftGeom
+    ? geodesicAreaM2(draftGeom.coordinates[0] as [number, number][])
+    : 0;
+  const draftRadius = draftGeom
+    ? ringRadiusM(draftGeom.coordinates[0] as [number, number][])
+    : 0;
+
+  if (!project) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-ink-900 text-sm text-zinc-400">
+        {error || "Cargando proyecto…"}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-screen flex-col bg-ink-900">
+      <header className="flex h-12 shrink-0 items-center justify-between border-b border-ink-700 px-3">
+        <div className="flex items-center gap-3">
+          <Link href="/" className="text-zinc-400 hover:text-white" title="Proyectos">
+            ☰
+          </Link>
+          {canEdit ? (
+            <input
+              defaultValue={project.name}
+              onBlur={(e) => rename(e.target.value)}
+              className="bg-transparent text-sm font-medium outline-none"
+            />
+          ) : (
+            <div className="text-sm font-medium">{project.name}</div>
+          )}
+        </div>
+        <div className="flex items-center gap-3">
+          {user && <SessionBar user={user} />}
+          <button
+            onClick={() => setTab("reporte")}
+            className="rounded-md border border-ink-600 px-3 py-1.5 text-xs text-zinc-200 hover:border-zinc-400"
+          >
+            Exportar
+          </button>
+        </div>
+      </header>
+
+      {busy && (
+        <div className="flex items-center justify-between bg-sky-950/80 px-4 py-1.5 text-xs text-sky-100">
+          <span>{busy}</span>
+          <span className="tabular-nums text-sky-300">
+            {job ? formatElapsed(jobElapsedSeconds(job, clock)) : "Procesando en este equipo"}
+          </span>
+        </div>
+      )}
+      {!busy && job?.status === "completed" && (
+        <div className="flex items-center justify-between bg-emerald-950/80 px-4 py-1.5 text-xs text-emerald-100">
+          <span>{job.message || "Ortomosaico listo"}</span>
+          <span className="tabular-nums">Demoró {formatElapsed(jobElapsedSeconds(job))}</span>
+        </div>
+      )}
+      {error && (
+        <div className="bg-red-950/70 px-4 py-1.5 text-xs text-red-200">
+          {error}{" "}
+          <button className="underline" onClick={() => setError("")}>
+            cerrar
+          </button>
+        </div>
+      )}
+
+      <div className="grid min-h-0 flex-1 grid-cols-[260px_1fr_320px]">
+        <LayerPanel
+          layers={layers}
+          visible={visible}
+          setVisible={setVisible}
+          showIndex={showIndex}
+          setShowIndex={setShowIndex}
+          wantVari={wantVari}
+          setWantVari={setWantVari}
+          wantTgi={wantTgi}
+          setWantTgi={setWantTgi}
+          onGenerate={generateIndex}
+          busy={Boolean(busy)}
+          onUpload={upload}
+          onSample={sample}
+          showFlight={showFlight}
+          setShowFlight={setShowFlight}
+          odm={odm}
+          incoming={incoming}
+          preset={preset}
+          setPreset={setPreset}
+          selectedIncoming={selectedIncoming}
+          setSelectedIncoming={setSelectedIncoming}
+          fileLabel={
+            selectedIncoming
+              ? `Carpeta ${selectedIncoming}`
+              : flightFiles.length
+                ? `${flightFiles.length} archivos`
+                : ""
+          }
+          onPickFiles={onPickFiles}
+          onStartFlight={startFlight}
+          job={job}
+          onCancelJob={cancelFlight}
+          canEdit={canEdit}
+        />
+
+        <div className="relative min-w-0">
+          <DrawToolbar
+            tool={tool}
+            canEdit={canEdit}
+            setTool={(next) => {
+              setTool(next);
+              if (next === "circle" && draftName === "ÁREA") setDraftName("CÍRCULO");
+            }}
+          />
+          {tool === "circle" && draftGeom && (
+            <div className="pointer-events-none absolute left-3 top-12 z-10 rounded-md border border-ink-600 bg-ink-800/95 px-2 py-1 text-[11px] text-zinc-200">
+              Radio {draftRadius.toFixed(1)} m
+            </div>
+          )}
+          <MapCanvas
+            ref={mapRef}
+            layers={layers}
+            zones={zones}
+            visible={visible}
+            opacity={opacity}
+            tool={tool}
+            selectedZoneId={selectedZoneId}
+            onSelectZone={setSelectedZoneId}
+            draftGeom={draftGeom}
+            onDraft={setDraftGeom}
+            onCancelDraft={() => {
+              setDraftGeom(null);
+              setTool("pan");
+            }}
+            onUpdateZone={updateZoneGeom}
+            variRange={variRange}
+            colormap={colormap}
+            solid={solid}
+            equalize={equalize}
+            histogram={histogram}
+          />
+          {!layerByKind.orthomosaic && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div className="pointer-events-auto rounded-xl border border-ink-600 bg-ink-800/95 p-6 text-center">
+                <p className="text-sm">
+                  {canEdit
+                    ? "Importá un GeoTIFF, procesá un vuelo o usá una muestra."
+                    : "Este proyecto todavía no tiene ortomosaico."}
+                </p>
+                {canEdit && (
+                  <div className="mt-4 flex flex-wrap justify-center gap-2">
+                    <button
+                      onClick={() => setShowFlight(true)}
+                      className="rounded-md bg-sky-600 px-3 py-1.5 text-xs font-medium"
+                    >
+                      Procesar vuelo
+                    </button>
+                    <label className="cursor-pointer rounded-md bg-white px-3 py-1.5 text-xs font-medium text-ink-900">
+                      Subir ortomosaico
+                      <input
+                        type="file"
+                        accept=".tif,.tiff"
+                        hidden
+                        onChange={(e) => e.target.files?.[0] && upload(e.target.files[0], "orthomosaic")}
+                      />
+                    </label>
+                    <button
+                      onClick={sample}
+                      className="rounded-md border border-ink-500 px-3 py-1.5 text-xs"
+                    >
+                      Mosaico de prueba
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <Inspector
+          tab={tab}
+          setTab={setTab}
+          project={project}
+          layers={layers}
+          zones={zones}
+          selectedZoneId={selectedZoneId}
+          setSelectedZoneId={setSelectedZoneId}
+          opacity={opacity}
+          setOpacity={setOpacity}
+          histogram={histogram}
+          variRange={variRange}
+          setVariRange={setVariRange}
+          colormap={colormap}
+          setColormap={setColormap}
+          solid={solid}
+          setSolid={setSolid}
+          equalize={equalize}
+          setEqualize={setEqualize}
+          stats={stats}
+          onDeleteZone={removeZone}
+          notes={notes}
+          setNotes={setNotes}
+          onExport={exportPdf}
+          draftGeom={draftGeom}
+          draftName={draftName}
+          setDraftName={setDraftName}
+          draftColor={draftColor}
+          setDraftColor={setDraftColor}
+          draftDesc={draftDesc}
+          setDraftDesc={setDraftDesc}
+          draftArea={draftArea}
+          draftRadius={tool === "circle" ? draftRadius : 0}
+          weatherSky={weatherSky}
+          setWeatherSky={setWeatherSky}
+          onSaveDraft={saveDraft}
+          onSaveLote={saveLote}
+          onCancelDraft={() => {
+            setDraftGeom(null);
+            setTool("pan");
+          }}
+          onAutoZones={generateVariZones}
+          onDetectLote={detectLote}
+          onReading={generateReading}
+          onImportLote={importLote}
+          onExportZones={exportZones}
+          onPromoteBoundary={promoteBoundary}
+          autoBusy={Boolean(busy)}
+          canEdit={canEdit}
+        />
+      </div>
+    </div>
+  );
+}
+
+function DrawToolbar({
+  tool,
+  setTool,
+  canEdit,
+}: {
+  tool: DrawTool;
+  setTool: (t: DrawTool) => void;
+  canEdit: boolean;
+}) {
+  const btn = (id: DrawTool, label: string) => (
+    <button
+      onClick={() => setTool(id)}
+      className={`rounded-md px-2 py-1 text-[11px] ${
+        tool === id ? "bg-white text-ink-900" : "text-zinc-300 hover:bg-ink-700"
+      }`}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div className="pointer-events-auto absolute left-3 top-3 z-10 flex gap-1 rounded-lg border border-ink-600 bg-ink-800/95 p-1">
+      {btn("pan", "Mover")}
+      {canEdit && btn("polygon", "Área")}
+      {canEdit && btn("rectangle", "Rectángulo")}
+      {canEdit && btn("circle", "Círculo")}
+    </div>
+  );
+}

@@ -1,0 +1,298 @@
+import type {
+  AuthUser,
+  Histogram,
+  IncomingFolder,
+  Layer,
+  OdmJob,
+  OdmStatus,
+  Project,
+  UserRole,
+  Zone,
+  ZoneStats,
+} from "./types";
+
+function redirectLogin() {
+  if (typeof window === "undefined") return;
+  if (!window.location.pathname.startsWith("/login")) {
+    window.location.href = "/login";
+  }
+}
+
+async function req(input: string, init?: RequestInit): Promise<Response> {
+  return fetch(input, { credentials: "include", ...init });
+}
+
+async function parse<T>(res: Response, authRedirect = true): Promise<T> {
+  if (res.status === 401 && authRedirect) {
+    redirectLogin();
+  }
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const body = await res.json();
+      detail = body.detail || JSON.stringify(body);
+    } catch {
+      detail = await res.text();
+    }
+    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+  }
+  return res.json();
+}
+
+export const api = {
+  health: () => req("/health").then((res) => parse<{ ok: boolean; odm?: boolean; odm_detail?: string }>(res, false)),
+
+  authStatus: () => req("/api/auth/status").then((res) => parse<{ needs_setup: boolean }>(res, false)),
+
+  me: () => req("/api/auth/me").then((res) => parse<AuthUser>(res, false)),
+
+  login: (username: string, password: string) =>
+    req("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    }).then((res) => parse<AuthUser>(res, false)),
+
+  setup: (username: string, password: string) =>
+    req("/api/auth/setup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    }).then((res) => parse<AuthUser>(res, false)),
+
+  logout: () => req("/api/auth/logout", { method: "POST" }).then((res) => parse<{ ok: boolean }>(res, false)),
+
+  listUsers: () => req("/api/auth/users").then(parse<AuthUser[]>),
+
+  createUser: (username: string, password: string, role: UserRole) =>
+    req("/api/auth/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password, role }),
+    }).then(parse<AuthUser>),
+
+  updateUser: (id: string, data: { role?: UserRole; active?: boolean; password?: string }) =>
+    req(`/api/auth/users/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    }).then(parse<AuthUser>),
+
+  odmStatus: () => req("/api/odm/status").then(parse<OdmStatus>),
+
+  odmIncoming: () => req("/api/odm/incoming").then(parse<{ folders: IncomingFolder[] }>),
+
+  listOdmJobs: (projectId: string) => req(`/api/odm/jobs/${projectId}`).then(parse<OdmJob[]>),
+
+  getOdmJob: (projectId: string, jobId: string) =>
+    req(`/api/odm/jobs/${projectId}/${jobId}`).then(parse<OdmJob>),
+
+  startOdmJob: async (
+    projectId: string,
+    payload: { preset: string; files?: File[]; incoming?: string },
+  ) => {
+    const form = new FormData();
+    form.append("preset", payload.preset);
+    if (payload.incoming) form.append("incoming", payload.incoming);
+    for (const file of payload.files || []) {
+      form.append("files", file);
+    }
+    const res = await req(`/api/odm/jobs/${projectId}`, { method: "POST", body: form });
+    return parse<OdmJob>(res);
+  },
+
+  cancelOdmJob: (projectId: string, jobId: string) =>
+    req(`/api/odm/jobs/${projectId}/${jobId}/cancel`, { method: "POST" }).then(parse<OdmJob>),
+
+  listProjects: () => req("/api/projects").then(parse<Project[]>),
+
+  createProject: (name: string) =>
+    req("/api/projects", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    }).then(parse<Project>),
+
+  getProject: (id: string) => req(`/api/projects/${id}`).then(parse<Project>),
+
+  updateProject: (id: string, data: { name?: string; notes?: string }) =>
+    req(`/api/projects/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    }).then(parse<Project>),
+
+  deleteProject: (id: string) =>
+    req(`/api/projects/${id}`, { method: "DELETE" }).then(parse<{ ok: boolean }>),
+
+  uploadRaster: async (projectId: string, file: File, kind: "orthomosaic" | "dsm") => {
+    const form = new FormData();
+    form.append("kind", kind);
+    form.append("file", file);
+    const res = await req(`/api/projects/${projectId}/rasters`, { method: "POST", body: form });
+    return parse<Layer>(res);
+  },
+
+  createSample: (projectId: string) =>
+    req(`/api/projects/${projectId}/rasters/sample`, { method: "POST" }).then(parse<Project>),
+
+  generateIndices: (projectId: string, indices: string[]) =>
+    req(`/api/projects/${projectId}/indices`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ indices }),
+    }).then(parse<Layer[]>),
+
+  histogram: (projectId: string, kind: string, vmin?: number, vmax?: number) => {
+    const q = new URLSearchParams();
+    if (vmin !== undefined) q.set("vmin", String(vmin));
+    if (vmax !== undefined) q.set("vmax", String(vmax));
+    const extra = q.toString();
+    return req(`/api/projects/${projectId}/layers/${kind}/histogram${extra ? `?${extra}` : ""}`).then(
+      parse<Histogram>,
+    );
+  },
+
+  listZones: (projectId: string) => req(`/api/projects/${projectId}/zones`).then(parse<Zone[]>),
+
+  createZone: (projectId: string, payload: Partial<Zone> & { geojson: GeoJSON.Geometry }) =>
+    req(`/api/projects/${projectId}/zones`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }).then(parse<Zone>),
+
+  importBoundary: async (projectId: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    const res = await req(`/api/projects/${projectId}/zones/import`, { method: "POST", body: form });
+    return parse<Zone>(res);
+  },
+
+  exportZones: async (projectId: string) => {
+    const res = await req(`/api/projects/${projectId}/zones/export`);
+    if (!res.ok) throw new Error("No se pudo exportar");
+    return res.json();
+  },
+
+  autoVariZones: (projectId: string) =>
+    req(`/api/projects/${projectId}/zones/auto-vari`, { method: "POST" }).then(parse<Zone[]>),
+
+  autoBoundary: (projectId: string) =>
+    req(`/api/projects/${projectId}/zones/auto-boundary`, { method: "POST" }).then(parse<Zone>),
+
+  readingZones: (projectId: string, recipe: "barbecho" | "pastizal" | "papa") =>
+    req(`/api/projects/${projectId}/zones/readings/${recipe}`, { method: "POST" }).then(parse<Zone[]>),
+
+  setBoundary: (projectId: string, zoneId: string) =>
+    req(`/api/projects/${projectId}/zones/${zoneId}/as-boundary`, { method: "POST" }).then(
+      parse<Zone>,
+    ),
+
+  updateZone: (projectId: string, zoneId: string, payload: Partial<Zone>) =>
+    req(`/api/projects/${projectId}/zones/${zoneId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }).then(parse<Zone>),
+
+  deleteZone: (projectId: string, zoneId: string) =>
+    req(`/api/projects/${projectId}/zones/${zoneId}`, { method: "DELETE" }).then(
+      parse<{ ok: boolean }>,
+    ),
+
+  zoneStats: (projectId: string, zoneId: string, kind = "vari") =>
+    req(`/api/projects/${projectId}/zones/${zoneId}/stats?kind=${kind}`).then(parse<ZoneStats>),
+
+  reportPdf: async (
+    projectId: string,
+    payload: {
+      notes: string;
+      include_rgb: boolean;
+      include_vari: boolean;
+      include_dsm: boolean;
+      rgb_image?: string | null;
+      vari_image?: string | null;
+      vari_min?: number;
+      vari_max?: number;
+      colormap?: string;
+      weather_sky?: string;
+    },
+  ) => {
+    const res = await req(`/api/projects/${projectId}/reports/pdf`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      throw new Error("No se pudo generar el PDF");
+    }
+    return res.blob();
+  },
+};
+
+export function geodesicAreaM2(ring: [number, number][]): number {
+  if (ring.length < 3) return 0;
+  const R = 6378137;
+  let area = 0;
+  for (let i = 0; i < ring.length; i += 1) {
+    const [x1, y1] = ring[i];
+    const [x2, y2] = ring[(i + 1) % ring.length];
+    area +=
+      ((x2 * Math.PI) / 180 - (x1 * Math.PI) / 180) *
+      (2 + Math.sin((y1 * Math.PI) / 180) + Math.sin((y2 * Math.PI) / 180));
+  }
+  return Math.abs((area * R * R) / 2);
+}
+
+export function geodesicDistanceM(a: [number, number], b: [number, number]): number {
+  const R = 6378137;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const φ1 = toRad(a[1]);
+  const φ2 = toRad(b[1]);
+  const dφ = φ2 - φ1;
+  const dλ = toRad(b[0] - a[0]);
+  const h = Math.sin(dφ / 2) ** 2 + Math.cos(φ1) * Math.cos(φ2) * Math.sin(dλ / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+export function geodesicDestination(
+  origin: [number, number],
+  bearingDeg: number,
+  distanceM: number,
+): [number, number] {
+  const R = 6378137;
+  const δ = distanceM / R;
+  const θ = (bearingDeg * Math.PI) / 180;
+  const φ1 = (origin[1] * Math.PI) / 180;
+  const λ1 = (origin[0] * Math.PI) / 180;
+  const φ2 = Math.asin(Math.sin(φ1) * Math.cos(δ) + Math.cos(φ1) * Math.sin(δ) * Math.cos(θ));
+  const λ2 =
+    λ1 +
+    Math.atan2(Math.sin(θ) * Math.sin(δ) * Math.cos(φ1), Math.cos(δ) - Math.sin(φ1) * Math.sin(φ2));
+  return [((((λ2 * 180) / Math.PI + 540) % 360) - 180), (φ2 * 180) / Math.PI];
+}
+
+export function geodesicCircle(
+  center: [number, number],
+  radiusM: number,
+  steps = 64,
+): GeoJSON.Polygon {
+  const ring: [number, number][] = [];
+  for (let i = 0; i <= steps; i += 1) {
+    ring.push(geodesicDestination(center, (i / steps) * 360, radiusM));
+  }
+  return { type: "Polygon", coordinates: [ring] };
+}
+
+export function ringRadiusM(ring: [number, number][]): number {
+  if (ring.length < 4) return 0;
+  const n = ring.length - 1;
+  let lon = 0;
+  let lat = 0;
+  for (let i = 0; i < n; i += 1) {
+    lon += ring[i][0];
+    lat += ring[i][1];
+  }
+  return geodesicDistanceM([lon / n, lat / n], ring[0]);
+}

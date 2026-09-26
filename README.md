@@ -1,0 +1,103 @@
+# Papa Analytics GIS
+
+App web **local-first** para análisis de papa con ortomosaicos de dron. Alternativa ligera a PIX4Dfields: proyectos, visor RGB/DSM, polígonos en hectáreas, VARI e informe PDF.
+
+Se instala en esta PC o en otra con Docker. No sube vuelos a la nube.
+
+## Requisitos
+
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows, Mac o Linux)
+- Navegador moderno
+- Para **solo ver** GeoTIFFs ya procesados: 8 GB RAM alcanzan
+- NodeODM (cosido de fotos crudas): opcional, ver más abajo. En una notebook de 32 GB alcanza para vuelos chicos/medianos.
+
+## Instalar en este equipo o en otro
+
+1. Copiá esta carpeta (o `git clone`) al disco. Los GeoTIFFs viven en `data/` y se pueden copiar junto con el repo.
+2. En la raíz del proyecto:
+
+```bash
+docker compose up -d --build
+```
+
+3. Abrí [http://localhost:3000](http://localhost:3000)
+
+La primera vez crea el **administrador** (usuario + contraseña de 8+). Después: **Usuarios** en el header para dar de alta editor/visor.
+
+En internet (Ubuntu): publicá **solo el puerto 3000**. API y teselas van por el mismo origen. Poné `AUTH_SECRET` largo en `.env`. Sin dominio/HTTPS las claves viajan en claro: usalo solo en red de confianza hasta tener certificado.
+
+Desde otra PC en la misma red: `http://IP-DEL-SERVIDOR:3000`.
+
+Parar:
+
+```bash
+docker compose down
+```
+
+Los proyectos quedan en `./data` (SQLite + COGs). No se borran al bajar los contenedores.
+
+## Uso (flujo del MVP)
+
+1. **Nuevo proyecto** en la galería.
+2. Importá un GeoTIFF RGB, o **Procesar vuelo** (fotos DJI → NodeODM), o **Mosaico de prueba**.
+3. En el visor: capas, opacidad, basemap satelital.
+4. **Área** o **Rectángulo** para delimitar el lote. Se calcula ha y m².
+5. **Generador de índice** → VARI (TGI opcional). Paleta, histograma y sliders de rango.
+6. **Exportar** → informe PDF con capturas, histograma y tabla de zonas.
+
+Los GeoTIFFs grandes (1–3 GB) se convierten a COG en el backend. La primera importación puede tardar.
+
+## Puertos
+
+| Servicio | Puerto | Rol |
+| --- | --- | --- |
+| Frontend (Next.js) | 3000 | UI + proxy API/tiles (el único público) |
+| Backend (FastAPI) | 127.0.0.1:8000 | Proyectos, VARI, zonas, PDF, login |
+| TiTiler | 127.0.0.1:8080 | Teselas XYZ de los COG |
+| NodeODM | 127.0.0.1:3001 | Fotogrametría (solo con `--profile odm`) |
+
+API: [http://localhost:8000/docs](http://localhost:8000/docs)
+
+## Estructura
+
+```
+backend/     FastAPI + Rasterio + ReportLab
+frontend/    Next.js + MapLibre
+data/        GeoTIFFs, COGs, papa.db (gitignored)
+docker-compose.yml
+```
+
+## Generar ortomosaico en esta notebook (NodeODM)
+
+Con Docker Desktop + WSL2 los sliders de RAM no existen. En `C:\Users\<usuario>\.wslconfig`:
+
+```ini
+[wsl2]
+memory=24GB
+processors=8
+swap=8GB
+```
+
+Después: `wsl --shutdown` y reabrí Docker Desktop (esta Slim tiene 32 GB; dejá ~8 GB para Windows).
+
+```bash
+docker compose --profile odm up -d --build
+```
+
+En el proyecto: **Procesar vuelo (fotos)**.
+
+- Preset **Notebook**: más rápido (`fast-orthophoto`, 5 cm/px). Ideal para 200–700 fotos.
+- Preset **Calidad**: más lento, mejor detalle.
+- Subí JPEG / ZIP, o copiá la carpeta DJI a `data/incoming/NOMBRE_VUELO` y elegila en el panel.
+
+La Radeon 860M **no acelera** OpenDroneMap (hace falta NVIDIA CUDA). Va por CPU: enchufá la notebook y no la uses para otra cosa mientras corre.
+
+Parar solo el motor de fotos:
+
+```bash
+docker compose --profile odm stop nodeodm
+```
+
+## Fuera de este corte
+
+PWA/MBTiles de campo y zonificación automática de papa (emergencia, lomos).

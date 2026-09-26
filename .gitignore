@@ -1,0 +1,26 @@
+data/*
+!data/.gitkeep
+!data/incoming/
+data/incoming/*
+!data/incoming/.gitkeep
+Datos crudos/
+info_PIX4Dfields/
+*.pdf
+node_modules/
+.next/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+*.egg-info/
+dist/
+.DS_Store
+Thumbs.db
+*.mp4
+*.webm
+*.mov
+frontend/.next/
+frontend/node_modules/
+backend/.venv/
+.cursor/

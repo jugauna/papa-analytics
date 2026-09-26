@@ -1,0 +1,328 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { IncomingFolder, Layer, OdmJob, OdmStatus } from "@/lib/types";
+import { formatElapsed, jobElapsedSeconds } from "@/lib/time";
+
+const LABELS: Record<string, string> = {
+  orthomosaic: "Ortomosaico",
+  dsm: "Modelo de superficie",
+  vari: "VARI",
+  tgi: "TGI",
+};
+
+export function LayerPanel({
+  layers,
+  visible,
+  setVisible,
+  showIndex,
+  setShowIndex,
+  wantVari,
+  setWantVari,
+  wantTgi,
+  setWantTgi,
+  onGenerate,
+  busy,
+  onUpload,
+  onSample,
+  showFlight,
+  setShowFlight,
+  odm,
+  incoming,
+  preset,
+  setPreset,
+  selectedIncoming,
+  setSelectedIncoming,
+  fileLabel,
+  onPickFiles,
+  onStartFlight,
+  job,
+  onCancelJob,
+  canEdit = true,
+}: {
+  layers: Layer[];
+  visible: Record<string, boolean>;
+  setVisible: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
+  showIndex: boolean;
+  setShowIndex: (v: boolean) => void;
+  wantVari: boolean;
+  setWantVari: (v: boolean) => void;
+  wantTgi: boolean;
+  setWantTgi: (v: boolean) => void;
+  onGenerate: () => void;
+  busy: boolean;
+  onUpload: (file: File, kind: "orthomosaic" | "dsm") => void;
+  onSample: () => void;
+  showFlight: boolean;
+  setShowFlight: (v: boolean) => void;
+  odm: OdmStatus | null;
+  incoming: IncomingFolder[];
+  preset: string;
+  setPreset: (v: string) => void;
+  selectedIncoming: string;
+  setSelectedIncoming: (v: string) => void;
+  fileLabel: string;
+  onPickFiles: (files: FileList | null) => void;
+  onStartFlight: () => void;
+  job: OdmJob | null;
+  onCancelJob: () => void;
+  canEdit?: boolean;
+}) {
+  if (showFlight) {
+    const active = job && !["completed", "failed", "canceled"].includes(job.status);
+    return (
+      <aside className="flex flex-col border-r border-ink-700 bg-ink-850">
+        <div className="flex items-center justify-between border-b border-ink-700 px-3 py-3">
+          <span className="text-xs font-medium uppercase tracking-wide text-zinc-300">
+            Procesar vuelo
+          </span>
+          <button onClick={() => setShowFlight(false)} className="text-zinc-500">
+            ✕
+          </button>
+        </div>
+        <div className="flex-1 space-y-3 overflow-auto p-3 text-sm">
+          <div
+            className={`rounded-md px-2 py-1.5 text-[11px] ${
+              odm?.available ? "bg-emerald-950 text-emerald-200" : "bg-amber-950 text-amber-200"
+            }`}
+          >
+            {odm?.available
+              ? "NodeODM en línea"
+              : "NodeODM apagado. En la raíz: docker compose --profile odm up -d"}
+          </div>
+          <label className="block text-xs text-zinc-400">
+            Calidad
+            <select
+              value={preset}
+              onChange={(e) => setPreset(e.target.value)}
+              className="mt-1 w-full rounded-md border border-ink-600 bg-ink-800 px-2 py-1.5 text-sm"
+            >
+              <option value="rapido">Rápido (sin DSM, fotos a 2048)</option>
+              <option value="notebook">Notebook (con DSM, 5 cm)</option>
+              <option value="calidad">Calidad (más lento)</option>
+            </select>
+          </label>
+          <label className="block cursor-pointer rounded-md border border-dashed border-ink-600 px-2 py-3 text-center text-xs hover:border-zinc-400">
+            {fileLabel || "JPEG del vuelo (varias) o ZIP"}
+            <input
+              type="file"
+              accept=".jpg,.jpeg,.tif,.tiff,.png,.zip"
+              multiple
+              hidden
+              onChange={(e) => onPickFiles(e.target.files)}
+            />
+          </label>
+          <label className="block cursor-pointer text-center text-[11px] text-zinc-500 hover:text-zinc-300">
+            o un ZIP
+            <input
+              type="file"
+              accept=".zip"
+              hidden
+              onChange={(e) => onPickFiles(e.target.files)}
+            />
+          </label>
+          {incoming.length > 0 && (
+            <label className="block text-xs text-zinc-400">
+              Carpeta en data/incoming
+              <select
+                value={selectedIncoming}
+                onChange={(e) => setSelectedIncoming(e.target.value)}
+                className="mt-1 w-full rounded-md border border-ink-600 bg-ink-800 px-2 py-1.5 text-sm"
+              >
+                <option value="">—</option>
+                {incoming.map((folder) => (
+                  <option key={folder.name} value={folder.name}>
+                    {folder.name} ({folder.images} fotos)
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {job && (
+            <div className="rounded-md border border-ink-600 p-2 text-xs">
+              <div className="mb-1 flex justify-between text-zinc-300">
+                <span>{job.status}</span>
+                <span>{Math.round(job.progress)}%</span>
+              </div>
+              <div className="mb-2 h-1.5 overflow-hidden rounded bg-ink-900">
+                <div className="h-full bg-sky-500" style={{ width: `${Math.min(100, job.progress)}%` }} />
+              </div>
+              <JobElapsed job={job} />
+              <p className="max-h-28 overflow-auto whitespace-pre-wrap text-zinc-400">
+                {job.message || `${job.image_count} fotos`}
+              </p>
+            </div>
+          )}
+          <p className="text-[11px] leading-relaxed text-zinc-500">
+            En esta Slim: enchufada, Docker con ~24 GB de RAM. 200–700 fotos. La Radeon no acelera
+            (va por CPU).
+          </p>
+        </div>
+        <div className="space-y-2 p-3">
+          {active ? (
+            <button onClick={onCancelJob} className="w-full rounded-md border border-ink-500 py-2 text-sm">
+              Cancelar
+            </button>
+          ) : (
+            <button
+              disabled={busy || !odm?.available}
+              onClick={onStartFlight}
+              className="w-full rounded-md bg-sky-600 py-2 text-sm font-medium disabled:opacity-40"
+            >
+              Generar ortomosaico
+            </button>
+          )}
+        </div>
+      </aside>
+    );
+  }
+
+  if (showIndex) {
+    return (
+      <aside className="flex flex-col border-r border-ink-700 bg-ink-850">
+        <div className="flex items-center justify-between border-b border-ink-700 px-3 py-3">
+          <span className="text-xs font-medium uppercase tracking-wide text-zinc-300">
+            Generador de índice
+          </span>
+          <button onClick={() => setShowIndex(false)} className="text-zinc-500">
+            ✕
+          </button>
+        </div>
+        <div className="space-y-4 p-3 text-sm">
+          <label className="block text-xs text-zinc-400">
+            Cultivo
+            <select className="mt-1 w-full rounded-md border border-ink-600 bg-ink-800 px-2 py-1.5 text-sm">
+              <option>Papa</option>
+            </select>
+          </label>
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={wantVari} onChange={(e) => setWantVari(e.target.checked)} />
+              VARI
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={wantTgi} onChange={(e) => setWantTgi(e.target.checked)} />
+              TGI
+            </label>
+          </div>
+          <p className="text-[11px] leading-relaxed text-zinc-500">
+            VARI = (G − R) / (G + R − B). Se calcula en este equipo y se sirve como teselas.
+          </p>
+        </div>
+        <div className="mt-auto p-3">
+          <button
+            disabled={busy || (!wantVari && !wantTgi)}
+            onClick={onGenerate}
+            className="w-full rounded-md bg-sky-600 py-2 text-sm font-medium disabled:opacity-40"
+          >
+            Generar
+          </button>
+        </div>
+      </aside>
+    );
+  }
+
+  return (
+    <aside className="flex flex-col border-r border-ink-700 bg-ink-850">
+      <div className="border-b border-ink-700 px-3 py-3 text-xs font-medium uppercase tracking-wide text-zinc-400">
+        Capas
+      </div>
+      <div className="flex-1 space-y-1 p-2">
+        {layers.length === 0 && (
+          <p className="px-2 py-3 text-xs text-zinc-500">Todavía no hay capas.</p>
+        )}
+        {layers.map((layer) => (
+          <label
+            key={layer.id}
+            className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-ink-800"
+          >
+            <input
+              type="checkbox"
+              checked={Boolean(visible[layer.kind])}
+              onChange={(e) =>
+                setVisible((v) => ({
+                  ...v,
+                  [layer.kind]: e.target.checked,
+                }))
+              }
+            />
+            <span
+              className="h-2.5 w-2.5 rounded-sm"
+              style={{
+                background:
+                  layer.kind === "vari" || layer.kind === "tgi"
+                    ? "linear-gradient(90deg,#ef4444,#eab308,#22c55e)"
+                    : layer.kind === "dsm"
+                      ? "#22d3ee"
+                      : "#a1a1aa",
+              }}
+            />
+            {LABELS[layer.kind] || layer.kind}
+          </label>
+        ))}
+      </div>
+      <div className="space-y-2 border-t border-ink-700 p-3">
+        {canEdit && (
+        <>
+        <button
+          onClick={() => setShowFlight(true)}
+          className="w-full rounded-md border border-ink-600 py-1.5 text-xs hover:border-zinc-400"
+        >
+          Procesar vuelo (fotos)
+        </button>
+        <button
+          onClick={() => setShowIndex(true)}
+          className="w-full rounded-md border border-ink-600 py-1.5 text-xs hover:border-zinc-400"
+        >
+          Generador de índice
+        </button>
+        <label className="block cursor-pointer rounded-md border border-ink-600 py-1.5 text-center text-xs hover:border-zinc-400">
+          Importar ortomosaico
+          <input
+            type="file"
+            accept=".tif,.tiff"
+            hidden
+            onChange={(e) => e.target.files?.[0] && onUpload(e.target.files[0], "orthomosaic")}
+          />
+        </label>
+        <label className="block cursor-pointer rounded-md border border-ink-600 py-1.5 text-center text-xs hover:border-zinc-400">
+          Importar DSM
+          <input
+            type="file"
+            accept=".tif,.tiff"
+            hidden
+            onChange={(e) => e.target.files?.[0] && onUpload(e.target.files[0], "dsm")}
+          />
+        </label>
+        <button onClick={onSample} className="w-full text-[11px] text-zinc-500 hover:text-zinc-300">
+          Crear mosaico de prueba
+        </button>
+        </>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+function JobElapsed({ job }: { job: OdmJob }) {
+  const terminal = ["completed", "failed", "canceled"].includes(job.status);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (terminal) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [terminal, job.id]);
+
+  const clock = formatElapsed(jobElapsedSeconds(job, now));
+  const label =
+    job.status === "completed"
+      ? `Demoró ${clock}`
+      : job.status === "failed"
+        ? `Falló a los ${clock}`
+        : job.status === "canceled"
+          ? `Cancelado a los ${clock}`
+          : clock;
+
+  return <p className="mb-1 font-medium tabular-nums text-zinc-200">{label}</p>;
+}

@@ -1,0 +1,203 @@
+from datetime import datetime
+
+from pydantic import BaseModel, Field
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class UserCreate(BaseModel):
+    username: str
+    password: str
+    role: str = "editor"
+
+
+class UserUpdate(BaseModel):
+    role: str | None = None
+    active: bool | None = None
+    password: str | None = None
+
+
+class UserOut(BaseModel):
+    id: str
+    username: str
+    role: str
+    active: bool
+    created_at: datetime
+
+
+class AuthStatusOut(BaseModel):
+    needs_setup: bool
+
+
+class ProjectCreate(BaseModel):
+    name: str = "Proyecto sin nombre"
+    notes: str = ""
+
+
+class ProjectUpdate(BaseModel):
+    name: str | None = None
+    notes: str | None = None
+    weather_sky: str | None = None
+
+
+class LayerOut(BaseModel):
+    id: str
+    project_id: str
+    kind: str
+    filename: str
+    cog_path: str
+    crs: str
+    bounds: list[float]
+    width: int
+    height: int
+    band_count: int
+    value_min: float
+    value_max: float
+    gsd_cm: float | None = None
+    file_bytes: int = 0
+    tile_url: str
+    preview_url: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class WeatherOut(BaseModel):
+    model_config = {"extra": "ignore", "from_attributes": True}
+
+    date: str | None = None
+    hour: str | None = None
+    temperature_c: float | None = None
+    humidity: float | None = None
+    precipitation_mm: float | None = None
+    cloud_cover: float | None = None
+    wind_kmh: float | None = None
+    weather_code: int | None = None
+    label: str = ""
+    source: str = ""
+
+
+class ProjectOut(BaseModel):
+    id: str
+    name: str
+    notes: str
+    created_at: datetime
+    updated_at: datetime
+    has_orthomosaic: bool = False
+    has_dsm: bool = False
+    has_vari: bool = False
+    layer_count: int = 0
+    zone_count: int = 0
+    flight_started_at: datetime | None = None
+    flight_ended_at: datetime | None = None
+    flight_duration_seconds: float = 0
+    flight_lat: float | None = None
+    flight_lon: float | None = None
+    weather: WeatherOut | None = None
+    weather_sky: str = ""
+
+    class Config:
+        from_attributes = True
+
+
+class ProjectDetail(ProjectOut):
+    layers: list[LayerOut] = Field(default_factory=list)
+
+
+class ZoneCreate(BaseModel):
+    name: str = "ÁREA"
+    role: str = "annotation"
+    class_key: str = ""
+    color: str = "#f472b6"
+    description: str = ""
+    geojson: dict
+
+
+class ZoneUpdate(BaseModel):
+    name: str | None = None
+    role: str | None = None
+    class_key: str | None = None
+    color: str | None = None
+    description: str | None = None
+    geojson: dict | None = None
+
+
+class ZoneOut(BaseModel):
+    id: str
+    project_id: str
+    name: str
+    role: str = "annotation"
+    class_key: str = ""
+    color: str
+    description: str
+    geojson: dict
+    area_m2: float
+    area_ha: float
+    created_at: datetime
+
+
+class ZoneStatsOut(BaseModel):
+    zone_id: str
+    layer_kind: str
+    min: float | None = None
+    max: float | None = None
+    mean: float | None = None
+    std: float | None = None
+    count: int = 0
+
+
+class HistogramOut(BaseModel):
+    kind: str
+    bins: list[float]
+    counts: list[int]
+    min: float
+    max: float
+    mean: float
+    std: float
+    visible_mean: float = 0
+    visible_std: float = 0
+    clipped: bool = False
+
+
+class IndexRequest(BaseModel):
+    indices: list[str] = Field(default_factory=lambda: ["vari"])
+
+
+class OdmStatusOut(BaseModel):
+    available: bool
+    url: str
+    engine: str = "NodeODM"
+    detail: str = ""
+
+
+class OdmJobOut(BaseModel):
+    id: str
+    project_id: str
+    odm_uuid: str
+    status: str
+    progress: float
+    message: str
+    preset: str
+    image_count: int
+    created_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    elapsed_seconds: float = 0
+    updated_at: datetime
+
+
+class ReportRequest(BaseModel):
+    notes: str = ""
+    include_rgb: bool = True
+    include_vari: bool = True
+    include_dsm: bool = False
+    rgb_image: str | None = None
+    vari_image: str | None = None
+    vari_min: float | None = None
+    vari_max: float | None = None
+    colormap: str = "rdylgn"
+    weather_sky: str | None = None

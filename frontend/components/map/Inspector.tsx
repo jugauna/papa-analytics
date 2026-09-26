@@ -1,0 +1,568 @@
+"use client";
+
+import type { Histogram, Layer, Project, Zone, ZoneStats } from "@/lib/types";
+
+type Tab = "visual" | "anotaciones" | "info" | "reporte";
+
+const COLORMAPS = [
+  { id: "rdylgn", label: "Rojo-verde" },
+  { id: "spectral", label: "Espectral" },
+  { id: "viridis", label: "Viridis" },
+  { id: "gray", label: "Gris" },
+];
+
+export function Inspector(props: {
+  tab: Tab;
+  setTab: (t: Tab) => void;
+  project: Project;
+  layers: Layer[];
+  zones: Zone[];
+  selectedZoneId: string | null;
+  setSelectedZoneId: (id: string | null) => void;
+  opacity: number;
+  setOpacity: (n: number) => void;
+  histogram: Histogram | null;
+  variRange: [number, number];
+  setVariRange: (r: [number, number]) => void;
+  colormap: string;
+  setColormap: (c: string) => void;
+  solid: boolean;
+  setSolid: (v: boolean) => void;
+  equalize: boolean;
+  setEqualize: (v: boolean) => void;
+  stats: Record<string, ZoneStats>;
+  onDeleteZone: (id: string) => void;
+  notes: string;
+  setNotes: (s: string) => void;
+  onExport: () => void;
+  draftGeom: GeoJSON.Polygon | null;
+  draftName: string;
+  setDraftName: (s: string) => void;
+  draftColor: string;
+  setDraftColor: (s: string) => void;
+  draftDesc: string;
+  setDraftDesc: (s: string) => void;
+  draftArea: number;
+  onSaveDraft: () => void;
+  onSaveLote?: () => void;
+  onCancelDraft: () => void;
+  draftRadius?: number;
+  weatherSky: string;
+  setWeatherSky: (s: string) => void;
+  onAutoZones?: () => void;
+  onDetectLote?: () => void;
+  onReading?: (recipe: "barbecho" | "pastizal" | "papa") => void;
+  onImportLote?: (file: File) => void;
+  onExportZones?: () => void;
+  onPromoteBoundary?: (id: string) => void;
+  autoBusy?: boolean;
+  canEdit?: boolean;
+}) {
+  const canEdit = props.canEdit !== false;
+  const vari = props.layers.find((l) => l.kind === "vari");
+  const maxCount = Math.max(1, ...(props.histogram?.counts ?? [1]));
+
+  return (
+    <aside className="flex flex-col border-l border-ink-700 bg-ink-850">
+      <div className="flex border-b border-ink-700 text-[11px] uppercase tracking-wide">
+        {(
+          [
+            ["visual", "Visual"],
+            ["anotaciones", "Anotaciones"],
+            ["info", "Info"],
+            ["reporte", "Informe"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            onClick={() => props.setTab(id)}
+            className={`flex-1 py-2.5 ${
+              props.tab === id ? "border-b-2 border-white text-white" : "text-zinc-500"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex-1 overflow-auto p-3 text-sm">
+        {props.tab === "visual" && (
+          <div className="space-y-4">
+            <div>
+              <div className="mb-1 flex items-center justify-between text-[11px] uppercase text-zinc-500">
+                <span>Opacidad</span>
+                <span className="tabular-nums text-zinc-200">{Math.round(props.opacity * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={0.15}
+                max={1}
+                step={0.05}
+                value={props.opacity}
+                onChange={(e) => props.setOpacity(Number(e.target.value))}
+                className="w-full"
+              />
+            </div>
+
+            {vari ? (
+              <>
+                <div>
+                  <div className="text-xs font-medium uppercase tracking-wide text-zinc-300">
+                    Índice VARI
+                  </div>
+                  {canEdit && (
+                    <>
+                  <button
+                    onClick={props.onAutoZones}
+                    disabled={props.autoBusy}
+                    className="mt-2 w-full rounded-md bg-sky-600 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+                  >
+                    Generar zonas VARI
+                  </button>
+                  <p className="mt-1 text-[11px] text-zinc-500">
+                    4 clases (suelo / débil / media / vigorosa). Si hay lote, recorta el análisis.
+                  </p>
+                  <button
+                    onClick={props.onDetectLote}
+                    disabled={props.autoBusy}
+                    className="mt-2 w-full rounded-md border border-ink-500 py-1.5 text-xs disabled:opacity-50"
+                  >
+                    Detectar lote
+                  </button>
+                  <div className="mt-3 text-[11px] uppercase text-zinc-500">Lecturas</div>
+                  <div className="mt-1 grid grid-cols-1 gap-1">
+                    {(
+                      [
+                        ["barbecho", "Malezas en barbecho"],
+                        ["pastizal", "Malezas en pastizal"],
+                        ["papa", "Papa: emergencia y lomos"],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        onClick={() => props.onReading?.(id)}
+                        disabled={props.autoBusy}
+                        className="rounded-md border border-ink-600 py-1.5 text-left px-2 text-[11px] text-zinc-300 hover:border-zinc-400 disabled:opacity-50"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="mt-1 text-[11px] text-zinc-500">
+                    Lectura del VARI, en hectáreas. No separa maleza de papa: hace falta infrarrojo.
+                  </p>
+                    </>
+                  )}
+                </div>
+                <div>
+                  <div className="mb-2 text-[11px] uppercase text-zinc-500">Paleta</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {COLORMAPS.map((item) => (
+                      <button
+                        key={item.id}
+                        onClick={() => props.setColormap(item.id)}
+                        className={`rounded-md border px-2 py-1 text-[11px] ${
+                          props.colormap === item.id
+                            ? "border-white text-white"
+                            : "border-ink-600 text-zinc-400"
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-xs text-zinc-300">
+                  <input
+                    type="checkbox"
+                    checked={props.equalize}
+                    onChange={(e) => props.setEqualize(e.target.checked)}
+                  />
+                  Ecualización del histograma
+                </label>
+                <div>
+                  <div className="mb-1 text-[11px] uppercase text-zinc-500">Valores fuera de rango</div>
+                  <div className="flex gap-3 text-xs">
+                    <label className="flex items-center gap-1">
+                      <input
+                        type="radio"
+                        checked={!props.solid}
+                        onChange={() => props.setSolid(false)}
+                      />
+                      Transparente
+                    </label>
+                    <label className="flex items-center gap-1">
+                      <input type="radio" checked={props.solid} onChange={() => props.setSolid(true)} />
+                      Sólido
+                    </label>
+                  </div>
+                </div>
+                {props.histogram && (
+                  <div>
+                    <div className="mb-1 text-[11px] uppercase text-zinc-500">Histograma</div>
+                    <div className="flex h-16 items-end gap-px rounded-md bg-ink-900 p-1">
+                      {props.histogram.counts.map((c, i) => (
+                        <div
+                          key={i}
+                          className="hist-bar flex-1"
+                          style={{ height: `${Math.max(4, (c / maxCount) * 100)}%` }}
+                        />
+                      ))}
+                    </div>
+                    <div className="mt-2 space-y-1">
+                      <label className="flex items-center justify-between text-[11px] text-zinc-400">
+                        Mín {props.variRange[0].toFixed(3)}
+                        <input
+                          type="range"
+                          min={-1}
+                          max={1}
+                          step={0.01}
+                          value={props.variRange[0]}
+                          onChange={(e) =>
+                            props.setVariRange([
+                              Math.min(Number(e.target.value), props.variRange[1] - 0.01),
+                              props.variRange[1],
+                            ])
+                          }
+                        />
+                      </label>
+                      <label className="flex items-center justify-between text-[11px] text-zinc-400">
+                        Máx {props.variRange[1].toFixed(3)}
+                        <input
+                          type="range"
+                          min={-1}
+                          max={1}
+                          step={0.01}
+                          value={props.variRange[1]}
+                          onChange={(e) =>
+                            props.setVariRange([
+                              props.variRange[0],
+                              Math.max(Number(e.target.value), props.variRange[0] + 0.01),
+                            ])
+                          }
+                        />
+                      </label>
+                    </div>
+                    <p className="mt-2 text-[11px] text-zinc-500">
+                      Media {props.histogram.mean.toFixed(3)} · Desvío {props.histogram.std.toFixed(3)}
+                      {props.histogram.visible_mean != null
+                        ? ` · visible ${props.histogram.visible_mean.toFixed(3)}`
+                        : ""}
+                      {props.histogram.clipped ? " · recortado al lote" : ""}
+                    </p>
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="text-xs text-zinc-500">
+                Generá VARI desde el panel izquierdo para ver paleta e histograma.
+              </p>
+            )}
+          </div>
+        )}
+
+        {props.tab === "anotaciones" && (
+          <div className="space-y-3">
+            {canEdit && props.draftGeom && (
+              <div className="rounded-lg border border-pink-500/40 bg-ink-800 p-3">
+                <div className="mb-2 text-xs font-medium">Nueva área</div>
+                <input
+                  value={props.draftName}
+                  onChange={(e) => props.setDraftName(e.target.value)}
+                  className="mb-2 w-full rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-sm"
+                />
+                <div className="mb-2 text-xs text-zinc-400">
+                  {(props.draftArea / 10000).toFixed(3)} ha · {props.draftArea.toFixed(0)} m²
+                  {props.draftRadius ? ` · radio ${props.draftRadius.toFixed(1)} m` : ""}
+                </div>
+                <input
+                  type="color"
+                  value={props.draftColor}
+                  onChange={(e) => props.setDraftColor(e.target.value)}
+                  className="mb-2 h-8 w-full bg-transparent"
+                />
+                <textarea
+                  value={props.draftDesc}
+                  onChange={(e) => props.setDraftDesc(e.target.value)}
+                  placeholder="Descripción"
+                  className="mb-2 h-16 w-full rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-xs"
+                />
+                <div className="flex flex-col gap-2">
+                  <div className="flex gap-2">
+                    <button
+                      onClick={props.onSaveLote}
+                      className="flex-1 rounded-md bg-white py-1.5 text-xs font-medium text-ink-900"
+                    >
+                      Guardar lote
+                    </button>
+                    <button
+                      onClick={props.onSaveDraft}
+                      className="flex-1 rounded-md bg-sky-600 py-1.5 text-xs"
+                    >
+                      Anotación
+                    </button>
+                  </div>
+                  <button onClick={props.onCancelDraft} className="text-xs text-zinc-400">
+                    Descartar
+                  </button>
+                </div>
+              </div>
+            )}
+            <div className="flex gap-2">
+              {canEdit && (
+              <label className="flex-1 cursor-pointer rounded-md border border-ink-600 py-1.5 text-center text-[11px] text-zinc-300 hover:border-zinc-400">
+                Importar lote
+                <input
+                  type="file"
+                  accept=".geojson,.json,.kml"
+                  hidden
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) props.onImportLote?.(file);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+              )}
+              <button
+                onClick={props.onExportZones}
+                className="flex-1 rounded-md border border-ink-600 py-1.5 text-[11px] text-zinc-300 hover:border-zinc-400"
+              >
+                Exportar GeoJSON
+              </button>
+            </div>
+            {(["boundary", "vari_class", "annotation"] as const).map((role) => {
+              const items = props.zones.filter((z) => (z.role || "annotation") === role);
+              if (!items.length) return null;
+              const title =
+                role === "boundary" ? "Lote" : role === "vari_class" ? "Zonas VARI" : "Anotaciones";
+              return (
+                <div key={role} className="space-y-2">
+                  <div className="text-[11px] uppercase tracking-wide text-zinc-500">{title}</div>
+                  {items.map((zone) => {
+                    const s = props.stats[zone.id];
+                    return (
+                      <button
+                        key={zone.id}
+                        onClick={() => props.setSelectedZoneId(zone.id)}
+                        className={`w-full rounded-lg border p-3 text-left ${
+                          props.selectedZoneId === zone.id
+                            ? "border-pink-400"
+                            : "border-ink-600 hover:border-ink-500"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="flex items-center gap-2 text-sm">
+                            <span className="h-2.5 w-2.5 rounded-sm" style={{ background: zone.color }} />
+                            {zone.name}
+                          </span>
+                          {canEdit && (
+                          <span
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              props.onDeleteZone(zone.id);
+                            }}
+                            className="text-[11px] text-zinc-500 hover:text-red-300"
+                          >
+                            Eliminar
+                          </span>
+                          )}
+                        </div>
+                        <div className="mt-1 text-[11px] text-zinc-400">
+                          {zone.area_ha.toFixed(3)} ha
+                          {zone.description ? ` · ${zone.description}` : ""}
+                        </div>
+                        {s && (
+                          <div className="mt-1 text-[11px] text-zinc-500">
+                            VARI medio {s.mean?.toFixed(3) ?? "—"}
+                          </div>
+                        )}
+                        {canEdit && role === "annotation" && (
+                          <span
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              props.onPromoteBoundary?.(zone.id);
+                            }}
+                            className="mt-2 inline-block text-[11px] text-sky-400 hover:text-sky-200"
+                          >
+                            Usar como lote
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })}
+            {!props.zones.length && !props.draftGeom && (
+              <p className="text-xs text-zinc-500">
+                Dibujá el lote (Área + Guardar lote) o importá GeoJSON/KML. Después generá zonas VARI.
+              </p>
+            )}
+          </div>
+        )}
+
+        {props.tab === "info" && (
+          <div className="space-y-2 text-xs text-zinc-400">
+            <Row label="Proyecto" value={props.project.name} />
+            <Row
+              label="Vuelo"
+              value={
+                props.project.flight_started_at
+                  ? new Date(props.project.flight_started_at).toLocaleString("es-AR")
+                  : "Sin fecha de fotos"
+              }
+            />
+            <Row
+              label="Duración"
+              value={
+                props.project.flight_duration_seconds
+                  ? formatClock(props.project.flight_duration_seconds)
+                  : "—"
+              }
+            />
+            <Row
+              label="Centro"
+              value={
+                props.project.flight_lat != null && props.project.flight_lon != null
+                  ? `${props.project.flight_lat.toFixed(5)}, ${props.project.flight_lon.toFixed(5)}`
+                  : "—"
+              }
+            />
+            <Row
+              label="Clima"
+              value={weatherSummary(props.project.weather, props.project.weather_sky)}
+            />
+            <Row
+              label="Creado"
+              value={new Date(props.project.created_at).toLocaleString("es-AR")}
+            />
+            <Row label="Capas" value={String(props.layers.length)} />
+            <Row
+              label="Superficie"
+              value={`${loteHectares(props.zones).toFixed(3)} ha`}
+            />
+            {props.layers.map((layer) => (
+              <div key={layer.id} className="rounded-md border border-ink-700 p-2 space-y-1">
+                <div className="text-zinc-200">{layer.kind}</div>
+                <Row label="Píxeles" value={`${layer.width} × ${layer.height}`} />
+                <Row label="GSD" value={layer.gsd_cm != null ? `${layer.gsd_cm.toFixed(2)} cm/px` : "—"} />
+                <Row label="Archivo" value={formatBytes(layer.file_bytes)} />
+                <Row label="CRS" value={layer.crs || "sin CRS"} />
+                {layer.kind === "vari" && props.histogram && (
+                  <>
+                    <Row label="Media" value={props.histogram.mean.toFixed(3)} />
+                    <Row
+                      label="Media visible"
+                      value={(props.histogram.visible_mean ?? props.histogram.mean).toFixed(3)}
+                    />
+                    <Row label="Desvío" value={props.histogram.std.toFixed(3)} />
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {props.tab === "reporte" && (
+          <div className="space-y-3">
+            <div className="text-xs font-medium uppercase tracking-wide text-zinc-300">
+              Informe en PDF
+            </div>
+            <div className="rounded-md border border-ink-700 p-2 text-[11px] text-zinc-400">
+              <div>
+                Vuelo{" "}
+                <span className="text-zinc-200">
+                  {props.project.flight_started_at
+                    ? new Date(props.project.flight_started_at).toLocaleString("es-AR")
+                    : "se lee de las fotos"}
+                </span>
+              </div>
+              <div className="mt-1">
+                Clima{" "}
+                <span className="text-zinc-200">
+                  {weatherSummary(props.project.weather, props.weatherSky || props.project.weather_sky)}
+                </span>
+              </div>
+            </div>
+            <label className="block text-[11px] uppercase text-zinc-500">
+              Cielo (opcional)
+              <select
+                value={props.weatherSky}
+                onChange={(e) => props.setWeatherSky(e.target.value)}
+                className="mt-1 w-full rounded-md border border-ink-600 bg-ink-900 px-2 py-1.5 text-xs text-zinc-200"
+              >
+                <option value="">Automático (Open-Meteo)</option>
+                <option value="Despejado">Despejado</option>
+                <option value="Parcialmente nublado">Parcialmente nublado</option>
+                <option value="Nublado">Nublado</option>
+                <option value="Lluvia">Lluvia</option>
+                <option value="Ventoso">Ventoso</option>
+              </select>
+            </label>
+            <textarea
+              value={props.notes}
+              onChange={(e) => props.setNotes(e.target.value)}
+              placeholder="Notas / overview del lote"
+              className="h-28 w-full rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-xs"
+            />
+            <p className="text-[11px] text-zinc-500">
+              Portada con fecha de vuelo y clima, una página por capa (mapa, GSD, histograma,
+              estadísticas) y anotaciones.
+            </p>
+            <button
+              onClick={props.onExport}
+              className="w-full rounded-md bg-white py-2 text-sm font-medium text-ink-900"
+            >
+              Exportar PDF
+            </button>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+function loteHectares(zones: Zone[]): number {
+  const boundary = zones.find((z) => z.role === "boundary");
+  if (boundary) return boundary.area_ha;
+  const classes = zones.filter((z) => z.role === "vari_class");
+  if (classes.length) return classes.reduce((a, z) => a + z.area_ha, 0);
+  return zones.reduce((a, z) => a + z.area_ha, 0);
+}
+
+function formatBytes(bytes?: number): string {
+  if (!bytes) return "—";
+  if (bytes >= 1_073_741_824) return `${(bytes / 1_073_741_824).toFixed(1)} GB`;
+  if (bytes >= 1_048_576) return `${(bytes / 1_048_576).toFixed(0)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between gap-4">
+      <span>{label}</span>
+      <span className="text-right text-zinc-200">{value}</span>
+    </div>
+  );
+}
+
+function formatClock(seconds: number): string {
+  const total = Math.max(0, Math.round(seconds));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function weatherSummary(
+  weather: { label?: string; temperature_c?: number | null; wind_kmh?: number | null } | null | undefined,
+  sky?: string,
+): string {
+  const label = sky || weather?.label;
+  if (!label && weather?.temperature_c == null) return "Sin datos";
+  const bits = [label].filter(Boolean) as string[];
+  if (weather?.temperature_c != null) bits.push(`${weather.temperature_c.toFixed(0)} °C`);
+  if (weather?.wind_kmh != null) bits.push(`${weather.wind_kmh.toFixed(0)} km/h`);
+  return bits.join(" · ");
+}

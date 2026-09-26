@@ -1,0 +1,130 @@
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.core.db import Base
+
+
+def _uuid() -> str:
+    return str(uuid.uuid4())
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    username: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(120))
+    role: Mapped[str] = mapped_column(String(16), default="editor")  # admin | editor | visor
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    sessions: Mapped[list["AuthSession"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+
+
+class AuthSession(Base):
+    __tablename__ = "auth_sessions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    user: Mapped[User] = relationship(back_populates="sessions")
+
+
+class Project(Base):
+    __tablename__ = "projects"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(200), default="Proyecto sin nombre")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    flight_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    flight_ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    flight_lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    flight_lon: Mapped[float | None] = mapped_column(Float, nullable=True)
+    weather_json: Mapped[str] = mapped_column(Text, default="")
+    weather_sky: Mapped[str] = mapped_column(String(40), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+    layers: Mapped[list["Layer"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
+    zones: Mapped[list["Zone"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
+    jobs: Mapped[list["PhotogrammetryJob"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
+
+
+class Layer(Base):
+    __tablename__ = "layers"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(32))  # orthomosaic | dsm | vari | tgi
+    filename: Mapped[str] = mapped_column(String(260), default="")
+    cog_path: Mapped[str] = mapped_column(String(500))
+    crs: Mapped[str] = mapped_column(String(80), default="")
+    west: Mapped[float] = mapped_column(Float, default=0)
+    south: Mapped[float] = mapped_column(Float, default=0)
+    east: Mapped[float] = mapped_column(Float, default=0)
+    north: Mapped[float] = mapped_column(Float, default=0)
+    width: Mapped[int] = mapped_column(Integer, default=0)
+    height: Mapped[int] = mapped_column(Integer, default=0)
+    band_count: Mapped[int] = mapped_column(Integer, default=1)
+    value_min: Mapped[float] = mapped_column(Float, default=0)
+    value_max: Mapped[float] = mapped_column(Float, default=0)
+    gsd_cm: Mapped[float | None] = mapped_column(Float, nullable=True)
+    file_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    project: Mapped[Project] = relationship(back_populates="layers")
+
+
+class Zone(Base):
+    __tablename__ = "zones"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(200), default="ÁREA")
+    role: Mapped[str] = mapped_column(String(24), default="annotation")  # boundary | vari_class | annotation
+    class_key: Mapped[str] = mapped_column(String(32), default="")
+    color: Mapped[str] = mapped_column(String(16), default="#f472b6")
+    description: Mapped[str] = mapped_column(Text, default="")
+    geojson: Mapped[str] = mapped_column(Text)
+    area_m2: Mapped[float] = mapped_column(Float, default=0)
+    area_ha: Mapped[float] = mapped_column(Float, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    project: Mapped[Project] = relationship(back_populates="zones")
+
+
+class PhotogrammetryJob(Base):
+    __tablename__ = "odm_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    odm_uuid: Mapped[str] = mapped_column(String(64), default="")
+    status: Mapped[str] = mapped_column(String(24), default="queued")
+    progress: Mapped[float] = mapped_column(Float, default=0)
+    message: Mapped[str] = mapped_column(Text, default="")
+    preset: Mapped[str] = mapped_column(String(24), default="notebook")
+    image_count: Mapped[int] = mapped_column(Integer, default=0)
+    images_dir: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+    project: Mapped[Project] = relationship(back_populates="jobs")

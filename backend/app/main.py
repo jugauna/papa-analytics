@@ -1,0 +1,75 @@
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.base import BaseHTTPMiddleware
+
+from app.api.auth import router as auth_router
+from app.api.odm import router as odm_router
+from app.api.projects import router as projects_router
+from app.api.zones import router as zones_router
+from app.core.config import settings
+from app.core.db import SessionLocal, init_db
+from app.services.auth import session_user, verify_file_token
+from app.services.odm import odm_available
+from app.services.odm_worker import resume_active_jobs
+
+app = FastAPI(title="Papa Analytics GIS", version="0.1.0")
+
+_origins = [item.strip() for item in settings.cors_origins.split(",") if item.strip()]
+if not _origins or _origins == ["*"]:
+    _origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+class FileAuthMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        if request.method != "OPTIONS" and request.url.path.startswith("/files"):
+            token = request.query_params.get("token", "")
+            if not verify_file_token(request.url.path, token):
+                db = SessionLocal()
+                try:
+                    user = session_user(db, request.cookies.get(settings.cookie_name))
+                finally:
+                    db.close()
+                if not user:
+                    return JSONResponse({"detail": "No autorizado"}, status_code=401)
+        return await call_next(request)
+
+
+app.add_middleware(FileAuthMiddleware)
+
+
+@app.on_event("startup")
+def on_startup() -> None:
+    init_db()
+    settings.projects_dir.mkdir(parents=True, exist_ok=True)
+    settings.reports_dir.mkdir(parents=True, exist_ok=True)
+    settings.incoming_dir.mkdir(parents=True, exist_ok=True)
+    resume_active_jobs()
+
+
+@app.get("/health")
+def health():
+    odm_ok, odm_detail = odm_available()
+    return {
+        "ok": True,
+        "service": "papa-analytics-backend",
+        "odm": odm_ok,
+        "odm_detail": odm_detail,
+    }
+
+
+app.include_router(auth_router, prefix="/api/auth", tags=["auth"])
+app.include_router(projects_router, prefix="/api/projects", tags=["projects"])
+app.include_router(zones_router, prefix="/api/projects", tags=["zones"])
+app.include_router(odm_router, prefix="/api/odm", tags=["odm"])
+
+app.mount("/files", StaticFiles(directory=str(settings.data_dir)), name="files")

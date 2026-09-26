@@ -1,0 +1,116 @@
+import type { Histogram, Layer } from "@/lib/types";
+
+const RAMPS: Record<string, Array<[number, [number, number, number]]>> = {
+  rdylgn: [
+    [0, [165, 0, 38]],
+    [0.25, [244, 109, 67]],
+    [0.5, [255, 255, 191]],
+    [0.75, [102, 189, 99]],
+    [1, [0, 104, 55]],
+  ],
+  spectral: [
+    [0, [158, 1, 66]],
+    [0.25, [244, 109, 67]],
+    [0.5, [255, 255, 191]],
+    [0.75, [102, 194, 165]],
+    [1, [94, 79, 162]],
+  ],
+  viridis: [
+    [0, [68, 1, 84]],
+    [0.25, [59, 82, 139]],
+    [0.5, [33, 145, 140]],
+    [0.75, [94, 201, 98]],
+    [1, [253, 231, 37]],
+  ],
+  gray: [
+    [0, [20, 20, 20]],
+    [1, [245, 245, 245]],
+  ],
+};
+
+function lerpColor(ramp: Array<[number, [number, number, number]]>, t: number): [number, number, number] {
+  const x = Math.min(1, Math.max(0, t));
+  let prev = ramp[0];
+  for (const stop of ramp) {
+    if (x <= stop[0]) {
+      const span = stop[0] - prev[0] || 1;
+      const u = (x - prev[0]) / span;
+      return [
+        Math.round(prev[1][0] + (stop[1][0] - prev[1][0]) * u),
+        Math.round(prev[1][1] + (stop[1][1] - prev[1][1]) * u),
+        Math.round(prev[1][2] + (stop[1][2] - prev[1][2]) * u),
+      ];
+    }
+    prev = stop;
+  }
+  return ramp[ramp.length - 1][1];
+}
+
+function cdfAt(hist: Histogram, value: number): number {
+  const total = hist.counts.reduce((sum, count) => sum + count, 0);
+  if (!total || hist.bins.length < 2) return 0;
+  let acc = 0;
+  for (let i = 0; i < hist.counts.length; i++) {
+    const lo = hist.bins[i];
+    const hi = hist.bins[i + 1];
+    if (value >= hi) acc += hist.counts[i];
+    else {
+      if (value > lo && hi > lo) acc += hist.counts[i] * ((value - lo) / (hi - lo));
+      break;
+    }
+  }
+  return acc / total;
+}
+
+function equalizedColormap(
+  name: string,
+  hist: Histogram,
+  range: [number, number],
+  solid: boolean,
+): Record<string, [number, number, number, number]> {
+  const ramp = RAMPS[name] || RAMPS.rdylgn;
+  const lo = hist.bins[0] ?? hist.min;
+  const hi = hist.bins[hist.bins.length - 1] ?? hist.max;
+  const span = hi - lo || 1;
+  const stops: Record<string, [number, number, number, number]> = {};
+  for (let step = 0; step <= 16; step++) {
+    const t = step / 16;
+    const value = lo + span * t;
+    const outside = value < range[0] || value > range[1];
+    const colorT = cdfAt(hist, value);
+    const [r, g, b] = lerpColor(ramp, colorT);
+    const alpha = !solid && outside ? 0 : 255;
+    stops[String(Math.round(t * 255))] = [r, g, b, alpha];
+  }
+  return stops;
+}
+
+export function tileUrl(
+  layer: Layer,
+  variRange: [number, number],
+  colormap: string,
+  solid: boolean,
+  equalize: boolean,
+  histogram: Histogram | null,
+) {
+  let url = layer.tile_url.replace(/bidx=1,2,3/g, "bidx=1&bidx=2&bidx=3");
+  if (layer.kind !== "vari" && layer.kind !== "tgi") return url;
+  const canEqualize = equalize && histogram && histogram.max > histogram.min && histogram.kind === layer.kind;
+  if (canEqualize && histogram) {
+    url = url.replace(/rescale=[^&]+/, `rescale=${variRange[0]},${variRange[1]}`);
+    const cmap = encodeURIComponent(JSON.stringify(equalizedColormap(colormap, histogram, variRange, solid)));
+    url = url.replace(/colormap_name=[^&]+/, `colormap=${cmap}`);
+    if (!solid) {
+      const expr = `where((b1<${variRange[0]})|(b1>${variRange[1]}),-9999,b1)`;
+      url += `&expression=${encodeURIComponent(expr)}&nodata=-9999`;
+    }
+    return url;
+  }
+  url = url.replace(/rescale=[^&]+/, `rescale=${variRange[0]},${variRange[1]}`);
+  url = url.replace(/colormap_name=[^&]+/, `colormap_name=${colormap}`);
+  if (!solid) {
+    const expr = `where((b1<${variRange[0]})|(b1>${variRange[1]}),-9999,b1)`;
+    url += `&expression=${encodeURIComponent(expr)}&nodata=-9999`;
+  }
+  return url;
+}

@@ -1,0 +1,134 @@
+export type UserRole = "admin" | "editor" | "visor";
+
+export type AuthUser = {
+  id: string;
+  username: string;
+  role: UserRole;
+  active: boolean;
+  created_at: string;
+};
+
+export type LayerKind = "orthomosaic" | "dsm" | "vari" | "tgi";
+
+export type Layer = {
+  id: string;
+  project_id: string;
+  kind: LayerKind;
+  filename: string;
+  cog_path: string;
+  crs: string;
+  bounds: [number, number, number, number];
+  width: number;
+  height: number;
+  band_count: number;
+  value_min: number;
+  value_max: number;
+  gsd_cm?: number | null;
+  file_bytes?: number;
+  tile_url: string;
+  preview_url: string;
+  created_at: string;
+};
+
+export type Weather = {
+  date?: string | null;
+  hour?: string | null;
+  temperature_c?: number | null;
+  humidity?: number | null;
+  precipitation_mm?: number | null;
+  cloud_cover?: number | null;
+  wind_kmh?: number | null;
+  weather_code?: number | null;
+  label?: string;
+  source?: string;
+};
+
+export type Project = {
+  id: string;
+  name: string;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+  has_orthomosaic: boolean;
+  has_dsm: boolean;
+  has_vari: boolean;
+  layer_count: number;
+  zone_count: number;
+  layers?: Layer[];
+  flight_started_at?: string | null;
+  flight_ended_at?: string | null;
+  flight_duration_seconds?: number;
+  flight_lat?: number | null;
+  flight_lon?: number | null;
+  weather?: Weather | null;
+  weather_sky?: string;
+};
+
+export type ZoneRole = "annotation" | "boundary" | "vari_class";
+
+export type Zone = {
+  id: string;
+  project_id: string;
+  name: string;
+  role?: ZoneRole;
+  class_key?: string;
+  color: string;
+  description: string;
+  geojson: GeoJSON.Polygon | GeoJSON.MultiPolygon;
+  area_m2: number;
+  area_ha: number;
+  created_at: string;
+};
+
+export type Histogram = {
+  kind: string;
+  bins: number[];
+  counts: number[];
+  min: number;
+  max: number;
+  mean: number;
+  std: number;
+  visible_mean?: number;
+  visible_std?: number;
+  clipped?: boolean;
+};
+
+export type ZoneStats = {
+  zone_id: string;
+  layer_kind: string;
+  min: number | null;
+  max: number | null;
+  mean: number | null;
+  std: number | null;
+  count: number;
+};
+
+export type DrawTool = "pan" | "polygon" | "rectangle" | "circle";
+
+export type OdmStatus = {
+  available: boolean;
+  url: string;
+  engine: string;
+  detail: string;
+};
+
+export type OdmJob = {
+  id: string;
+  project_id: string;
+  odm_uuid: string;
+  status: string;
+  progress: number;
+  message: string;
+  preset: string;
+  image_count: number;
+  created_at: string;
+  started_at?: string | null;
+  finished_at?: string | null;
+  elapsed_seconds?: number;
+  updated_at: string;
+};
+
+export type IncomingFolder = {
+  name: string;
+  images: number;
+};

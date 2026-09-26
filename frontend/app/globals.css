@@ -1,0 +1,29 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#__next {
+  height: 100%;
+}
+
+body {
+  background: #111113;
+  color: #ececef;
+  font-family: Inter, Segoe UI, system-ui, sans-serif;
+}
+
+.maplibregl-ctrl-attrib {
+  font-size: 10px;
+  background: rgba(17, 17, 19, 0.7) !important;
+  color: #a1a1aa !important;
+}
+
+input[type="range"] {
+  accent-color: #f59e0b;
+}
+
+.hist-bar {
+  background: linear-gradient(180deg, #fbbf24, #ea580c);
+}

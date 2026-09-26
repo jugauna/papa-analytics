@@ -1,0 +1,357 @@
+import json
+from pathlib import Path
+from shutil import copyfileobj
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse
+from sqlalchemy.orm import Session, selectinload
+
+from app.api.deps import get_current_user, get_project, require_editor
+from app.core.config import settings
+from app.core.db import get_db
+from app.models import Layer, Project, User, Zone
+from app.schemas import (
+    HistogramOut,
+    IndexRequest,
+    LayerOut,
+    ProjectCreate,
+    ProjectDetail,
+    ProjectOut,
+    ProjectUpdate,
+    ReportRequest,
+    WeatherOut,
+)
+from app.services.cog import project_dir, to_cog
+from app.services.flight import as_utc, duration_seconds, ensure_project_context, format_art, format_duration, weather_dict
+from app.services.indices import compute_index, histogram
+from app.services.layers import KIND_FILES, extra_qs, fill_missing_layer_stats, layer_out, upsert_layer
+from app.services.pdf import _decode_image, _fetch_preview, _weather_line, build_layer_pages, build_report
+from app.services.sample_raster import write_sample_field
+from app.services.weather import normalize_sky
+from app.services.zonal import stats_for_zone
+
+router = APIRouter(dependencies=[Depends(get_current_user)])
+
+
+def _titiler_public(host_hint: str | None) -> str:
+    if host_hint:
+        return host_hint.rstrip("/")
+    return "http://localhost:8080"
+
+
+def _project_out(project: Project) -> ProjectOut:
+    kinds = {layer.kind for layer in project.layers}
+    weather = weather_dict(project)
+    return ProjectOut(
+        id=project.id,
+        name=project.name,
+        notes=project.notes,
+        created_at=project.created_at,
+        updated_at=project.updated_at,
+        has_orthomosaic="orthomosaic" in kinds,
+        has_dsm="dsm" in kinds,
+        has_vari="vari" in kinds,
+        layer_count=len(project.layers),
+        zone_count=len(project.zones),
+        flight_started_at=as_utc(project.flight_started_at),
+        flight_ended_at=as_utc(project.flight_ended_at),
+        flight_duration_seconds=duration_seconds(project),
+        flight_lat=project.flight_lat,
+        flight_lon=project.flight_lon,
+        weather=WeatherOut(**weather) if weather else None,
+        weather_sky=project.weather_sky or "",
+    )
+
+
+def _detail(project: Project, titiler_public: str) -> ProjectDetail:
+    base = _project_out(project)
+    return ProjectDetail(
+        **base.model_dump(),
+        layers=[layer_out(layer, titiler_public) for layer in project.layers],
+    )
+
+
+@router.get("", response_model=list[ProjectOut])
+def list_projects(db: Session = Depends(get_db)):
+    projects = (
+        db.query(Project)
+        .options(selectinload(Project.layers), selectinload(Project.zones))
+        .order_by(Project.updated_at.desc())
+        .all()
+    )
+    return [_project_out(p) for p in projects]
+
+
+@router.post("", response_model=ProjectOut)
+def create_project(
+    payload: ProjectCreate, db: Session = Depends(get_db), _: User = Depends(require_editor)
+):
+    project = Project(name=payload.name.strip() or "Proyecto sin nombre", notes=payload.notes)
+    db.add(project)
+    db.commit()
+    db.refresh(project)
+    project_dir(settings.data_dir, project.id)
+    return _project_out(project)
+
+
+@router.get("/{project_id}", response_model=ProjectDetail)
+def get_project_detail(
+    project_id: str,
+    titiler: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    project = (
+        db.query(Project)
+        .options(selectinload(Project.layers), selectinload(Project.zones))
+        .filter(Project.id == project_id)
+        .one_or_none()
+    )
+    if not project:
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado")
+    project = ensure_project_context(db, project)
+    fill_missing_layer_stats(db, project.layers)
+    return _detail(project, _titiler_public(titiler))
+
+
+@router.patch("/{project_id}", response_model=ProjectOut)
+def update_project(
+    project_id: str,
+    payload: ProjectUpdate,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_editor),
+):
+    project = get_project(db, project_id)
+    if payload.name is not None:
+        project.name = payload.name.strip() or project.name
+    if payload.notes is not None:
+        project.notes = payload.notes
+    if payload.weather_sky is not None:
+        project.weather_sky = normalize_sky(payload.weather_sky)
+    db.commit()
+    db.refresh(project)
+    return _project_out(project)
+
+
+@router.delete("/{project_id}")
+def delete_project(project_id: str, db: Session = Depends(get_db), _: User = Depends(require_editor)):
+    project = get_project(db, project_id)
+    folder = project_dir(settings.data_dir, project.id)
+    db.delete(project)
+    db.commit()
+    if folder.exists():
+        for child in folder.glob("*"):
+            child.unlink(missing_ok=True)
+    return {"ok": True}
+
+
+@router.get("/{project_id}/layers", response_model=list[LayerOut])
+def list_layers(
+    project_id: str,
+    titiler: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    project = get_project(db, project_id)
+    return [layer_out(layer, _titiler_public(titiler)) for layer in project.layers]
+
+
+@router.post("/{project_id}/rasters", response_model=LayerOut)
+async def upload_raster(
+    project_id: str,
+    kind: str = Form("orthomosaic"),
+    file: UploadFile = File(...),
+    titiler: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_editor),
+):
+    project = get_project(db, project_id)
+    kind = kind.lower()
+    if kind not in {"orthomosaic", "dsm"}:
+        raise HTTPException(status_code=400, detail="kind debe ser orthomosaic o dsm")
+    folder = project_dir(settings.data_dir, project.id)
+    suffix = Path(file.filename or "upload.tif").suffix or ".tif"
+    raw_path = folder / f"{kind}_raw{suffix}"
+    with raw_path.open("wb") as out:
+        copyfileobj(file.file, out)
+    cog_name = KIND_FILES[kind]
+    try:
+        cog_path = to_cog(raw_path, folder / cog_name)
+    except Exception as exc:
+        raw_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail=f"No se pudo leer el GeoTIFF: {exc}") from exc
+    raw_path.unlink(missing_ok=True)
+    layer = upsert_layer(db, project.id, kind, cog_path, file.filename or cog_name)
+    db.commit()
+    db.refresh(layer)
+    return layer_out(layer, _titiler_public(titiler))
+
+
+@router.post("/{project_id}/rasters/sample", response_model=ProjectDetail)
+def create_sample(
+    project_id: str,
+    titiler: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_editor),
+):
+    project = get_project(db, project_id)
+    folder = project_dir(settings.data_dir, project.id)
+    rgb, dsm = write_sample_field(folder)
+    upsert_layer(db, project.id, "orthomosaic", rgb, "muestra_ortomosaico.tif")
+    upsert_layer(db, project.id, "dsm", dsm, "muestra_dsm.tif")
+    db.commit()
+    project = (
+        db.query(Project)
+        .options(selectinload(Project.layers), selectinload(Project.zones))
+        .filter(Project.id == project.id)
+        .one()
+    )
+    return _detail(project, _titiler_public(titiler))
+
+
+@router.post("/{project_id}/indices", response_model=list[LayerOut])
+def generate_indices(
+    project_id: str,
+    payload: IndexRequest,
+    titiler: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_editor),
+):
+    project = get_project(db, project_id)
+    rgb = next((layer for layer in project.layers if layer.kind == "orthomosaic"), None)
+    if not rgb:
+        raise HTTPException(status_code=400, detail="Importá un ortomosaico RGB primero")
+    folder = project_dir(settings.data_dir, project.id)
+    created: list[Layer] = []
+    wanted = [k.lower() for k in payload.indices] or ["vari"]
+    for kind in wanted:
+        if kind not in {"vari", "tgi"}:
+            raise HTTPException(status_code=400, detail=f"Índice no soportado: {kind}")
+        cog_path = compute_index(rgb.cog_path, folder / KIND_FILES[kind], kind)
+        created.append(upsert_layer(db, project.id, kind, cog_path, KIND_FILES[kind]))
+    db.commit()
+    return [layer_out(layer, _titiler_public(titiler)) for layer in created]
+
+
+@router.get("/{project_id}/layers/{kind}/histogram", response_model=HistogramOut)
+def layer_histogram(
+    project_id: str,
+    kind: str,
+    bins: int = 48,
+    vmin: float | None = None,
+    vmax: float | None = None,
+    db: Session = Depends(get_db),
+):
+    project = get_project(db, project_id)
+    layer = next((item for item in project.layers if item.kind == kind), None)
+    if not layer:
+        raise HTTPException(status_code=404, detail="Capa no encontrada")
+    boundary = (
+        db.query(Zone)
+        .filter(Zone.project_id == project_id, Zone.role == "boundary")
+        .one_or_none()
+    )
+    clip = json.loads(boundary.geojson) if boundary else None
+    data = histogram(layer.cog_path, bins=bins, vmin=vmin, vmax=vmax, clip=clip)
+    return HistogramOut(kind=kind, **data)
+
+
+@router.post("/{project_id}/reports/pdf")
+def create_report(project_id: str, payload: ReportRequest, db: Session = Depends(get_db)):
+    project = get_project(db, project_id)
+    project = ensure_project_context(db, project)
+    if payload.weather_sky is not None:
+        project.weather_sky = normalize_sky(payload.weather_sky)
+        db.add(project)
+        db.commit()
+        db.refresh(project)
+    if payload.notes:
+        project.notes = payload.notes
+        db.add(project)
+        db.commit()
+
+    zones = db.query(Zone).filter(Zone.project_id == project.id).all()
+    vari = next((layer for layer in project.layers if layer.kind == "vari"), None)
+    rgb = next((layer for layer in project.layers if layer.kind == "orthomosaic"), None)
+    dsm = next((layer for layer in project.layers if layer.kind == "dsm"), None)
+    boundary = next((z for z in zones if z.role == "boundary"), None)
+    clip = json.loads(boundary.geojson) if boundary else None
+
+    zone_rows = []
+    for zone in zones:
+        role = zone.role or "annotation"
+        row = {
+            "name": zone.name,
+            "role": role,
+            "tipo": "Lote" if role == "boundary" else "Zona VARI" if role == "vari_class" else "Área",
+            "area_ha": zone.area_ha,
+            "area_m2": zone.area_m2,
+            "color": zone.color,
+            "stats": {},
+        }
+        if vari:
+            try:
+                row["stats"] = stats_for_zone(json.loads(zone.geojson), vari.cog_path)
+            except Exception:
+                row["stats"] = {}
+        zone_rows.append(row)
+
+    from app.services.cog import titiler_file_url
+
+    def _preview(layer, extra: str) -> bytes | None:
+        return _fetch_preview(
+            settings.titiler_internal_url,
+            titiler_file_url(settings.backend_public_url, project.id, Path(layer.cog_path).name),
+            extra,
+        )
+
+    rgb_preview = _preview(rgb, extra_qs(rgb)) if payload.include_rgb and rgb else None
+    vari_extra = extra_qs(vari) if vari else ""
+    if vari and payload.vari_min is not None and payload.vari_max is not None:
+        vari_extra = f"rescale={payload.vari_min},{payload.vari_max}&colormap_name={payload.colormap or 'rdylgn'}"
+    vari_preview = _preview(vari, vari_extra) if payload.include_vari and vari else None
+    dsm_preview = _preview(dsm, extra_qs(dsm)) if payload.include_dsm and dsm else None
+
+    class_zones = [z for z in zones if z.role == "vari_class"]
+    total_ha = (
+        boundary.area_ha
+        if boundary
+        else sum(z.area_ha for z in class_zones)
+        if class_zones
+        else sum(z.area_ha for z in zones)
+    )
+    pages = build_layer_pages(
+        rgb=rgb,
+        vari=vari,
+        dsm=dsm,
+        include_rgb=payload.include_rgb,
+        include_vari=payload.include_vari,
+        include_dsm=payload.include_dsm,
+        rgb_preview=rgb_preview,
+        vari_preview=vari_preview,
+        dsm_preview=dsm_preview,
+        zone_ha=total_ha,
+        vari_min=payload.vari_min,
+        vari_max=payload.vari_max,
+        clip=clip,
+        class_zones=class_zones,
+    )
+    weather = weather_dict(project)
+    dest = settings.reports_dir / f"{project.id}.pdf"
+    build_report(
+        dest,
+        project_name=project.name,
+        notes=payload.notes,
+        total_ha=total_ha,
+        zones=zone_rows,
+        rgb_image=payload.rgb_image,
+        vari_image=payload.vari_image,
+        rgb_preview=rgb_preview,
+        vari_preview=vari_preview,
+        vari_cog=vari.cog_path if vari else None,
+        acquired=format_art(project.flight_started_at),
+        duration=format_duration(duration_seconds(project)),
+        weather_line=_weather_line(weather, project.weather_sky),
+        layers=pages,
+        zone_image=_decode_image(payload.rgb_image or payload.vari_image),
+    )
+    filename = f"{project.name.replace(' ', '_')}.pdf"
+    return FileResponse(dest, media_type="application/pdf", filename=filename)

@@ -1,0 +1,141 @@
+from __future__ import annotations
+
+import hashlib
+import hmac
+import re
+from datetime import datetime, timedelta, timezone
+
+import bcrypt
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.models import AuthSession, User
+
+ROLES = ("admin", "editor", "visor")
+USERNAME_RE = re.compile(r"^[a-zA-Z0-9._-]{3,40}$")
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def normalize_username(value: str) -> str:
+    return (value or "").strip().lower()
+
+
+def validate_username(value: str) -> str:
+    username = normalize_username(value)
+    if not USERNAME_RE.match(username):
+        raise ValueError("Usuario: 3–40 caracteres (letras, números, . _ -)")
+    return username
+
+
+def validate_password(value: str) -> str:
+    if len(value or "") < 8:
+        raise ValueError("La contraseña debe tener al menos 8 caracteres")
+    return value
+
+
+def hash_password(password: str) -> str:
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+
+def verify_password(password: str, hashed: str) -> bool:
+    try:
+        return bcrypt.checkpw(password.encode("utf-8"), hashed.encode("utf-8"))
+    except ValueError:
+        return False
+
+
+def file_access_token(path: str) -> str:
+    digest = hmac.new(
+        settings.auth_secret.encode("utf-8"),
+        path.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return digest[:40]
+
+
+def verify_file_token(path: str, token: str) -> bool:
+    expected = file_access_token(path)
+    return hmac.compare_digest(expected, token or "")
+
+
+def user_count(db: Session) -> int:
+    return db.query(User).count()
+
+
+def get_user_by_username(db: Session, username: str) -> User | None:
+    return db.query(User).filter(User.username == normalize_username(username)).one_or_none()
+
+
+def create_user(db: Session, username: str, password: str, role: str = "editor") -> User:
+    if role not in ROLES:
+        raise ValueError("Rol inválido")
+    user = User(
+        username=validate_username(username),
+        password_hash=hash_password(validate_password(password)),
+        role=role,
+        active=True,
+    )
+    db.add(user)
+    db.flush()
+    return user
+
+
+def bootstrap_admin(db: Session) -> User | None:
+    if user_count(db):
+        return None
+    password = (settings.bootstrap_admin_password or "").strip()
+    if not password:
+        return None
+    user = create_user(
+        db,
+        settings.bootstrap_admin_user or "admin",
+        password,
+        role="admin",
+    )
+    db.commit()
+    return user
+
+
+def create_session(db: Session, user: User) -> AuthSession:
+    now = utcnow()
+    db.query(AuthSession).filter(AuthSession.user_id == user.id, AuthSession.expires_at < now).delete()
+    session = AuthSession(
+        user_id=user.id,
+        created_at=now,
+        expires_at=now + timedelta(days=max(1, settings.session_days)),
+    )
+    db.add(session)
+    db.commit()
+    db.refresh(session)
+    return session
+
+
+def session_user(db: Session, token: str | None) -> User | None:
+    if not token:
+        return None
+    row = db.get(AuthSession, token)
+    if not row:
+        return None
+    expires = row.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if expires < utcnow():
+        db.delete(row)
+        db.commit()
+        return None
+    user = db.get(User, row.user_id)
+    if not user or not user.active:
+        return None
+    return user
+
+
+def revoke_session(db: Session, token: str | None) -> None:
+    if not token:
+        return
+    row = db.get(AuthSession, token)
+    if row:
+        db.delete(row)
+        db.commit()
