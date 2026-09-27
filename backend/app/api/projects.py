@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-from shutil import copyfileobj
+from shutil import copyfileobj, rmtree
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
@@ -139,8 +139,7 @@ def delete_project(project_id: str, db: Session = Depends(get_db), _: User = Dep
     db.delete(project)
     db.commit()
     if folder.exists():
-        for child in folder.glob("*"):
-            child.unlink(missing_ok=True)
+        rmtree(folder, ignore_errors=True)
     return {"ok": True}
 
 

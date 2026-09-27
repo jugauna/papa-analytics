@@ -44,6 +44,18 @@ export function ProjectGallery() {
     router.push(`/projects/${project.id}`);
   }
 
+  async function remove(project: Project) {
+    const ok = window.confirm(`¿Eliminar “${project.name}”? Se borra el proyecto y sus capas del servidor.`);
+    if (!ok) return;
+    setError("");
+    try {
+      await api.deleteProject(project.id);
+      setProjects((list) => list.filter((item) => item.id !== project.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo eliminar");
+    }
+  }
+
   return (
     <div className="min-h-dvh bg-ink-900">
       {user && <AppHeader user={user} current="proyectos" />}
@@ -87,21 +99,31 @@ export function ProjectGallery() {
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {projects.map((project) => (
-            <a
+            <div
               key={project.id}
-              href={`/projects/${project.id}`}
-              className="rounded-xl border border-ink-700 bg-ink-800 p-4 text-left transition hover:border-zinc-500"
+              className="relative rounded-xl border border-ink-700 bg-ink-800 transition hover:border-zinc-500"
             >
-              <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-lg bg-ink-700">
-                <CubeIcon />
-              </div>
-              <div className="text-sm font-medium">{project.name}</div>
-              <div className="mt-1 text-[11px] text-zinc-500">
-                {project.has_orthomosaic
-                  ? `${project.layer_count} capas · ${project.zone_count} zonas`
-                  : "A este proyecto le faltan datos"}
-              </div>
-            </a>
+              <a href={`/projects/${project.id}`} className="block p-4 text-left">
+                <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-lg bg-ink-700">
+                  <CubeIcon />
+                </div>
+                <div className="pr-16 text-sm font-medium">{project.name}</div>
+                <div className="mt-1 text-[11px] text-zinc-500">
+                  {project.has_orthomosaic
+                    ? `${project.layer_count} capas · ${project.zone_count} zonas`
+                    : "A este proyecto le faltan datos"}
+                </div>
+              </a>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => remove(project)}
+                  className="absolute right-3 top-3 rounded-md border border-ink-600 px-2 py-1 text-[11px] text-zinc-400 hover:border-red-400 hover:text-red-200"
+                >
+                  Eliminar
+                </button>
+              )}
+            </div>
           ))}
           {canEdit && (
             <button
