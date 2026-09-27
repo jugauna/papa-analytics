@@ -14,6 +14,9 @@ export function ProjectGallery() {
   const [error, setError] = useState("");
   const [backendOk, setBackendOk] = useState<boolean | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Project | null>(null);
+  const [confirmName, setConfirmName] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   async function load() {
     try {
@@ -44,15 +47,25 @@ export function ProjectGallery() {
     router.push(`/projects/${project.id}`);
   }
 
-  async function remove(project: Project) {
-    const ok = window.confirm(`¿Eliminar “${project.name}”? Se borra el proyecto y sus capas del servidor.`);
-    if (!ok) return;
+  function openDelete(project: Project) {
+    setError("");
+    setConfirmName("");
+    setPendingDelete(project);
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete || confirmName !== pendingDelete.name) return;
+    setDeleting(true);
     setError("");
     try {
-      await api.deleteProject(project.id);
-      setProjects((list) => list.filter((item) => item.id !== project.id));
+      await api.deleteProject(pendingDelete.id);
+      setProjects((list) => list.filter((item) => item.id !== pendingDelete.id));
+      setPendingDelete(null);
+      setConfirmName("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo eliminar");
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -97,6 +110,50 @@ export function ProjectGallery() {
 
         {error && <p className="mb-4 text-sm text-red-400">{error}</p>}
 
+        {pendingDelete && (
+          <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4 sm:items-center">
+            <div className="w-full max-w-md rounded-xl border border-ink-600 bg-ink-800 p-4 shadow-xl">
+              <h2 className="text-sm font-medium text-zinc-100">Borrar proyecto</h2>
+              <p className="mt-2 text-sm text-zinc-400">
+                Se elimina <span className="text-zinc-200">{pendingDelete.name}</span> y sus capas
+                del servidor. El crudo del Depósito no se toca.
+              </p>
+              <label className="mt-4 block text-xs text-zinc-500">
+                Escribí el nombre del proyecto para confirmar
+                <input
+                  value={confirmName}
+                  onChange={(e) => setConfirmName(e.target.value)}
+                  autoComplete="off"
+                  autoFocus
+                  placeholder={pendingDelete.name}
+                  className="mt-1 h-9 w-full rounded-md border border-ink-600 bg-ink-900 px-3 text-sm text-zinc-100 outline-none focus:border-zinc-400"
+                />
+              </label>
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => {
+                    setPendingDelete(null);
+                    setConfirmName("");
+                  }}
+                  className="h-9 rounded-md px-3 text-sm text-zinc-300 hover:bg-ink-700"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting || confirmName !== pendingDelete.name}
+                  onClick={confirmDelete}
+                  className="h-9 rounded-md bg-red-600 px-3 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {deleting ? "Borrando…" : "Borrar proyecto"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {projects.map((project) => (
             <div
@@ -117,7 +174,7 @@ export function ProjectGallery() {
               {canEdit && (
                 <button
                   type="button"
-                  onClick={() => remove(project)}
+                  onClick={() => openDelete(project)}
                   className="absolute right-3 top-3 rounded-md border border-ink-600 px-2 py-1 text-[11px] text-zinc-400 hover:border-red-400 hover:text-red-200"
                 >
                   Eliminar
