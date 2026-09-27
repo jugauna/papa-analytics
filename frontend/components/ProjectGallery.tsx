@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { SessionBar } from "@/components/SessionBar";
 import { api } from "@/lib/api";
@@ -68,7 +69,11 @@ export function ProjectGallery() {
           <div>
             <h1 className="text-xl font-medium">Todos los proyectos</h1>
             <p className="mt-1 text-sm text-zinc-500">
-              Importá un GeoTIFF o creá una muestra para probar el visor.
+              Importá un GeoTIFF, o subí el vuelo en{" "}
+              <Link href="/deposito" className="text-zinc-300 underline">
+                Depósito
+              </Link>
+              .
             </p>
           </div>
           {canEdit && (

@@ -1,6 +1,8 @@
 import type {
   AuthUser,
   Histogram,
+  DepositoFile,
+  DepositoFlight,
   IncomingFolder,
   Layer,
   OdmJob,
@@ -79,6 +81,30 @@ export const api = {
     }).then(parse<AuthUser>),
 
   odmStatus: () => req("/api/odm/status").then(parse<OdmStatus>),
+
+  listDeposito: () => req("/api/deposito/vuelos").then(parse<DepositoFlight[]>),
+
+  createDepositoFlight: (name: string) =>
+    req("/api/deposito/vuelos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    }).then(parse<DepositoFlight>),
+
+  getDepositoFlight: (name: string) =>
+    req(`/api/deposito/vuelos/${encodeURIComponent(name)}`).then(
+      parse<{ flight: DepositoFlight; files: DepositoFile[] }>,
+    ),
+
+  uploadDepositoFile: async (name: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    const res = await req(`/api/deposito/vuelos/${encodeURIComponent(name)}/archivos`, {
+      method: "POST",
+      body: form,
+    });
+    return parse<DepositoFile>(res);
+  },
 
   odmIncoming: () => req("/api/odm/incoming").then(parse<{ folders: IncomingFolder[] }>),
 

@@ -25,6 +25,9 @@ export function SessionBar({ user }: { user: AuthUser }) {
         {user.username}
         <span className="text-zinc-600"> · {ROLE_LABEL[user.role] || user.role}</span>
       </span>
+      <Link href="/deposito" className="hover:text-zinc-200">
+        Depósito
+      </Link>
       {user.role === "admin" && (
         <Link href="/usuarios" className="hidden hover:text-zinc-200 sm:inline">
           Usuarios

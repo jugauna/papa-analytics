@@ -1,0 +1,7 @@
+# Solo en el Ubuntu: docker compose -f docker-compose.yml -f docker-compose.server.yml --profile cloudflare up -d
+services:
+  backend:
+    volumes:
+      - ./data:/data
+      - /mnt/vuelos/crudo:/data/incoming
+      - /mnt/vuelos/mosaicos:/data/mosaicos

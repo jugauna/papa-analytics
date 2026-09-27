@@ -190,6 +190,26 @@ class OdmJobOut(BaseModel):
     updated_at: datetime
 
 
+class DepositoCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+
+
+class DepositoFlightOut(BaseModel):
+    name: str
+    files: int
+    images: int
+    bytes: int
+    updated_at: datetime
+    mosaicos: int = 0
+
+
+class DepositoFileOut(BaseModel):
+    name: str
+    bytes: int
+    skipped: bool = False
+    updated_at: datetime | None = None
+
+
 class ReportRequest(BaseModel):
     notes: str = ""
     include_rgb: bool = True

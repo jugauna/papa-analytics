@@ -132,3 +132,19 @@ export type IncomingFolder = {
   name: string;
   images: number;
 };
+
+export type DepositoFlight = {
+  name: string;
+  files: number;
+  images: number;
+  bytes: number;
+  updated_at: string;
+  mosaicos: number;
+};
+
+export type DepositoFile = {
+  name: string;
+  bytes: number;
+  skipped?: boolean;
+  updated_at?: string;
+};

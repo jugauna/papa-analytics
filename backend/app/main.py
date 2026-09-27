@@ -5,6 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.auth import router as auth_router
+from app.api.deposito import router as deposito_router
 from app.api.odm import router as odm_router
 from app.api.projects import router as projects_router
 from app.api.zones import router as zones_router
@@ -53,6 +54,7 @@ def on_startup() -> None:
     settings.projects_dir.mkdir(parents=True, exist_ok=True)
     settings.reports_dir.mkdir(parents=True, exist_ok=True)
     settings.incoming_dir.mkdir(parents=True, exist_ok=True)
+    (settings.data_dir / "mosaicos").mkdir(parents=True, exist_ok=True)
     resume_active_jobs()
 
 
@@ -71,5 +73,6 @@ app.include_router(auth_router, prefix="/api/auth", tags=["auth"])
 app.include_router(projects_router, prefix="/api/projects", tags=["projects"])
 app.include_router(zones_router, prefix="/api/projects", tags=["zones"])
 app.include_router(odm_router, prefix="/api/odm", tags=["odm"])
+app.include_router(deposito_router, prefix="/api/deposito", tags=["deposito"])
 
 app.mount("/files", StaticFiles(directory=str(settings.data_dir)), name="files")

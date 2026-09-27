@@ -30,7 +30,7 @@ En internet (Ubuntu + Cloudflare): el frontend escucha solo en `127.0.0.1:3000`.
 2. En el Ubuntu, `.env` con `AUTH_SECRET` largo, `COOKIE_SECURE=true`, `CORS_ORIGINS=https://papa-analytics.jugauna.com` y `CLOUDFLARE_TUNNEL_TOKEN=...`.
 3. `docker compose --profile cloudflare up -d --build`
 
-GeoTIFF / ZIP de vuelo > 100 MB: copiá a `data/incoming/` por SSH (límite de upload de Cloudflare Free/Pro).
+**Depósito:** el analista remoto sube fotos sueltas (no ZIP) en `/deposito`. En el Ubuntu el tera está en `/mnt/vuelos` (Samba `\\192.168.0.206\vuelos` para la notebook). GeoTIFF / ZIP > 100 MB: copiá a `P:\mosaicos` o `data/incoming/` por Samba/SSH.
 
 En esta PC: [http://localhost:3000](http://localhost:3000). El puerto 3000 no queda abierto a la LAN.
 

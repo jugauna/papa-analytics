@@ -12,6 +12,10 @@ if ! grep -q '^CLOUDFLARE_TUNNEL_TOKEN=.\+' .env; then
   exit 1
 fi
 
-docker compose --profile cloudflare pull cloudflared || true
-docker compose --profile cloudflare up -d --build
-docker compose --profile cloudflare ps
+COMPOSE=(docker compose -f docker-compose.yml)
+if [[ -f docker-compose.server.yml && -d /mnt/vuelos/crudo ]]; then
+  COMPOSE+=(-f docker-compose.server.yml)
+fi
+"${COMPOSE[@]}" --profile cloudflare pull cloudflared || true
+"${COMPOSE[@]}" --profile cloudflare up -d --build
+"${COMPOSE[@]}" --profile cloudflare ps
