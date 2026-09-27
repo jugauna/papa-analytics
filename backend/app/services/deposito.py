@@ -9,6 +9,7 @@ from app.core.config import settings
 from app.services.odm import IMAGE_EXTS
 
 FLIGHT_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{1,79}$")
+DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 ALLOWED_EXTS = IMAGE_EXTS | {".mrk", ".txt", ".json", ".csv"}
 MAX_FILE_BYTES = 90 * 1024 * 1024
 
@@ -70,9 +71,17 @@ def flight_summary(path: Path) -> dict:
     }
 
 
+def flight_sort_key(row: dict) -> tuple[str, str]:
+    match = DATE_PREFIX_RE.match(row["name"])
+    date = match.group(1) if match else ""
+    return (date, row["name"])
+
+
 def list_flights() -> list[dict]:
     rows = [flight_summary(path) for path in flights_root().iterdir() if path.is_dir()]
-    return sorted(rows, key=lambda row: row["updated_at"], reverse=True)
+    dated = [row for row in rows if DATE_PREFIX_RE.match(row["name"])]
+    other = [row for row in rows if not DATE_PREFIX_RE.match(row["name"])]
+    return sorted(dated, key=flight_sort_key, reverse=True) + sorted(other, key=lambda row: row["name"])
 
 
 def create_flight(name: str) -> dict:
