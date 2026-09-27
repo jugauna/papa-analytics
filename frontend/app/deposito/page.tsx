@@ -29,8 +29,12 @@ export default function DepositoPage() {
   const [busy, setBusy] = useState(false);
   const [doneMessage, setDoneMessage] = useState("");
   const [error, setError] = useState("");
+  const [pendingDelete, setPendingDelete] = useState<DepositoFlight | null>(null);
+  const [confirmName, setConfirmName] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   const canEdit = user?.role === "admin" || user?.role === "editor";
+  const canAdmin = user?.role === "admin";
 
   async function loadFlights() {
     const rows = await api.listDeposito();
@@ -133,6 +137,37 @@ export default function DepositoPage() {
     }
   }
 
+  function openDelete(flight: DepositoFlight) {
+    setError("");
+    setDoneMessage("");
+    setConfirmName("");
+    setPendingDelete(flight);
+  }
+
+  async function confirmDelete() {
+    if (!pendingDelete || confirmName !== pendingDelete.name) return;
+    setDeleting(true);
+    setError("");
+    try {
+      const result = await api.deleteDepositoFlight(pendingDelete.name);
+      const next = flights.filter((row) => row.name !== result.name);
+      setFlights(next);
+      if (selected === result.name) {
+        const fallback = next[0]?.name || "";
+        setSelected(fallback);
+        setFiles([]);
+        if (fallback) await loadFiles(fallback);
+      }
+      setPendingDelete(null);
+      setConfirmName("");
+      setDoneMessage(`Se borró el vuelo ${result.name} (${formatBytes(result.bytes)}). Los mosaicos y proyectos no se tocaron.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo borrar el vuelo");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   async function ensureFlight() {
     const slug = (name.trim() || todaySlug()).replace(/\s+/g, "-");
     try {
@@ -225,27 +260,93 @@ export default function DepositoPage() {
             <p className="text-sm text-zinc-500">Todavía no hay vuelos en el Depósito.</p>
           )}
           {flights.map((flight) => (
-            <button
+            <div
               key={flight.name}
-              type="button"
-              onClick={() => selectFlight(flight.name)}
-              className={`flex w-full items-center justify-between rounded-lg border px-4 py-3 text-left text-sm ${
+              className={`flex w-full items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm ${
                 selected === flight.name
                   ? "border-zinc-400 bg-ink-800"
                   : "border-ink-700 bg-ink-800/60 hover:border-ink-500"
               }`}
             >
-              <div>
+              <button
+                type="button"
+                onClick={() => selectFlight(flight.name)}
+                className="min-w-0 flex-1 text-left"
+              >
                 <div className="font-medium">{flight.name}</div>
                 <div className="text-[11px] text-zinc-500">
                   {flight.images} fotos · {flight.files} archivos · {formatBytes(flight.bytes)}
                   {flight.mosaicos ? ` · ${flight.mosaicos} mosaicos` : ""}
                 </div>
+              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                {selected === flight.name && (
+                  <span className="text-[11px] text-zinc-400">elegido</span>
+                )}
+                {canAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => openDelete(flight)}
+                    className="rounded-md px-2 py-1 text-[11px] text-red-300 hover:bg-red-950/60"
+                  >
+                    Eliminar
+                  </button>
+                )}
               </div>
-              {selected === flight.name && <span className="text-[11px] text-zinc-400">elegido</span>}
-            </button>
+            </div>
           ))}
         </div>
+
+        {pendingDelete && (
+          <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-4 sm:items-center">
+            <div className="w-full max-w-md rounded-xl border border-ink-600 bg-ink-800 p-4 shadow-xl">
+              <h2 className="text-sm font-medium text-zinc-100">Borrar vuelo crudo</h2>
+              <p className="mt-2 text-sm text-zinc-400">
+                Se elimina la carpeta <span className="text-zinc-200">{pendingDelete.name}</span>{" "}
+                ({pendingDelete.files} archivos · {formatBytes(pendingDelete.bytes)}). No se tocan
+                mosaicos ni proyectos.
+              </p>
+              {pendingDelete.mosaicos > 0 && (
+                <p className="mt-2 text-sm text-amber-200">
+                  Hay {pendingDelete.mosaicos} mosaico{pendingDelete.mosaicos === 1 ? "" : "s"} con
+                  el mismo nombre: se dejan.
+                </p>
+              )}
+              <label className="mt-4 block text-xs text-zinc-500">
+                Escribí el nombre de la carpeta para confirmar
+                <input
+                  value={confirmName}
+                  onChange={(e) => setConfirmName(e.target.value)}
+                  autoComplete="off"
+                  autoFocus
+                  placeholder={pendingDelete.name}
+                  className="mt-1 h-9 w-full rounded-md border border-ink-600 bg-ink-900 px-3 text-sm text-zinc-100 outline-none focus:border-zinc-400"
+                />
+              </label>
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => {
+                    setPendingDelete(null);
+                    setConfirmName("");
+                  }}
+                  className="h-9 rounded-md px-3 text-sm text-zinc-300 hover:bg-ink-700"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting || confirmName !== pendingDelete.name}
+                  onClick={confirmDelete}
+                  className="h-9 rounded-md bg-red-600 px-3 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {deleting ? "Borrando…" : "Borrar vuelo"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {selected && files.length > 0 && (
           <div className="mt-6">

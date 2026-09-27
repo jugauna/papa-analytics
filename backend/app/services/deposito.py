@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 from pathlib import Path
+from shutil import rmtree
 
 from app.core.config import settings
 from app.services.odm import IMAGE_EXTS
@@ -48,8 +49,12 @@ def safe_filename(name: str) -> str:
     return filename
 
 
+def collect_files(path: Path) -> list[Path]:
+    return [p for p in path.rglob("*") if p.is_file()]
+
+
 def flight_summary(path: Path) -> dict:
-    files = [p for p in path.iterdir() if p.is_file()]
+    files = collect_files(path)
     images = [p for p in files if p.suffix.lower() in IMAGE_EXTS]
     bytes_total = sum(p.stat().st_size for p in files)
     mtimes = [p.stat().st_mtime for p in files] or [path.stat().st_mtime]
@@ -106,3 +111,21 @@ def save_flight_file(name: str, filename: str, payload: bytes, overwrite: bool =
         return {"name": dest.name, "bytes": dest.stat().st_size, "skipped": True}
     dest.write_bytes(payload)
     return {"name": dest.name, "bytes": dest.stat().st_size, "skipped": False}
+
+
+def delete_flight(name: str) -> dict:
+    root = flights_root()
+    path = resolve_flight(name)
+    if path == root:
+        raise ValueError("No se puede borrar la raíz del Depósito")
+    if not path.is_dir():
+        raise FileNotFoundError(f"No existe el vuelo {name}")
+    summary = flight_summary(path)
+    rmtree(path)
+    return {
+        "ok": True,
+        "name": summary["name"],
+        "files": summary["files"],
+        "bytes": summary["bytes"],
+        "mosaicos": summary["mosaicos"],
+    }

@@ -96,6 +96,11 @@ export const api = {
       parse<{ flight: DepositoFlight; files: DepositoFile[] }>,
     ),
 
+  deleteDepositoFlight: (name: string) =>
+    req(`/api/deposito/vuelos/${encodeURIComponent(name)}`, { method: "DELETE" }).then(
+      parse<{ ok: boolean; name: string; files: number; bytes: number; mosaicos: number }>,
+    ),
+
   uploadDepositoFile: (name: string, file: File, onProgress?: (ratio: number) => void) =>
     new Promise<DepositoFile>((resolve, reject) => {
       const form = new FormData();

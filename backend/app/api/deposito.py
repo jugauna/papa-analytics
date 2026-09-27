@@ -1,10 +1,11 @@
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
-from app.api.deps import get_current_user, require_editor
+from app.api.deps import get_current_user, require_admin, require_editor
 from app.models import User
-from app.schemas import DepositoCreate, DepositoFileOut, DepositoFlightOut
+from app.schemas import DepositoCreate, DepositoDeleteOut, DepositoFileOut, DepositoFlightOut
 from app.services.deposito import (
     create_flight,
+    delete_flight,
     list_flight_files,
     list_flights,
     save_flight_file,
@@ -23,6 +24,16 @@ def add_flight(payload: DepositoCreate, _: User = Depends(require_editor)):
     try:
         return create_flight(payload.name)
     except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/vuelos/{name}", response_model=DepositoDeleteOut)
+def remove_flight(name: str, _: User = Depends(require_admin)):
+    try:
+        return delete_flight(name)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (ValueError, OSError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 

@@ -210,6 +210,14 @@ class DepositoFileOut(BaseModel):
     updated_at: datetime | None = None
 
 
+class DepositoDeleteOut(BaseModel):
+    ok: bool = True
+    name: str
+    files: int = 0
+    bytes: int = 0
+    mosaicos: int = 0
+
+
 class ReportRequest(BaseModel):
     notes: str = ""
     include_rgb: bool = True
