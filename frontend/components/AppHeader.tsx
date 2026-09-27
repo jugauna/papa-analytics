@@ -1,12 +1,19 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import type { AuthUser } from "@/lib/types";
 
 type NavId = "proyectos" | "deposito" | "usuarios" | "visor";
+
+const ROLE_LABEL: Record<string, string> = {
+  admin: "Administrador",
+  editor: "Editor",
+  visor: "Visor",
+};
 
 function initials(username: string) {
   const parts = username.trim().split(/[._\s-]+/).filter(Boolean);
@@ -24,6 +31,24 @@ export function AppHeader({
   left?: ReactNode;
 }) {
   const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointer(event: MouseEvent) {
+      if (!menuRef.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
 
   async function logout() {
     await api.logout();
@@ -63,14 +88,31 @@ export function AppHeader({
             </Link>
           ))}
       </nav>
-      <div className="flex items-center justify-end gap-2">
-        <div
-          className="flex h-8 w-8 items-center justify-center rounded-full bg-ink-700 text-[11px] font-medium text-zinc-200"
-          title={`${user.username} · ${user.role}`}
-        >
-          {initials(user.username)}
+      <div className="flex items-center justify-end gap-2" ref={menuRef}>
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setOpen((value) => !value)}
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-ink-700 text-[11px] font-medium text-zinc-200 hover:bg-ink-600"
+            aria-expanded={open}
+            aria-haspopup="dialog"
+          >
+            {initials(user.username)}
+          </button>
+          {open && (
+            <div className="absolute right-0 top-10 z-50 w-56 rounded-xl border border-ink-600 bg-ink-800 p-3 shadow-xl">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-ink-700 text-sm font-medium text-zinc-100">
+                  {initials(user.username)}
+                </div>
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-medium text-zinc-100">{user.username}</div>
+                  <div className="text-[11px] text-zinc-400">{ROLE_LABEL[user.role] || user.role}</div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
-        <span className="hidden max-w-[8rem] truncate text-xs text-zinc-400 sm:inline">{user.username}</span>
         <button type="button" onClick={logout} className="text-xs text-zinc-400 hover:text-white">
           Salir
         </button>
