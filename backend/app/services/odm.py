@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import zipfile
 from pathlib import Path
+from urllib.parse import urlparse
 
 import httpx
 
@@ -58,14 +59,26 @@ def _client(timeout: float = 120.0) -> httpx.Client:
     return httpx.Client(base_url=settings.nodeodm_url.rstrip("/"), timeout=timeout)
 
 
+def odm_is_remote() -> bool:
+    host = (urlparse(settings.nodeodm_url).hostname or "").lower()
+    return host not in {"nodeodm", "localhost", "127.0.0.1"}
+
+
+def odm_label() -> str:
+    return "Yoga" if odm_is_remote() else "NodeODM"
+
+
 def odm_available() -> tuple[bool, str]:
+    name = odm_label()
     try:
         with _client(timeout=3.0) as client:
             res = client.get("/info")
             if res.status_code < 400:
-                return True, "NodeODM en línea"
-            return False, f"NodeODM respondió {res.status_code}"
+                return True, f"Motor {name} en línea"
+            return False, f"{name} respondió {res.status_code}"
     except Exception as exc:
+        if odm_is_remote():
+            return False, f"Motor Yoga apagado o no se ve en la LAN ({exc})"
         return False, f"NodeODM no disponible: {exc}"
 
 

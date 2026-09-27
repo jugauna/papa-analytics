@@ -1,7 +1,11 @@
 # Solo en el Ubuntu: docker compose -f docker-compose.yml -f docker-compose.server.yml --profile cloudflare up -d
+# NodeODM corre en la Yoga (LAN). No levantar --profile odm acá.
 services:
   backend:
+    environment:
+      NODEODM_URL: ${NODEODM_URL:-http://192.168.68.57:3001}
     volumes:
       - ./data:/data
       - /mnt/vuelos/crudo:/data/incoming
       - /mnt/vuelos/mosaicos:/data/mosaicos
+      - /mnt/vuelos/proyectos:/data/projects

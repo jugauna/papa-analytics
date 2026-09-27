@@ -109,6 +109,8 @@ export type OdmStatus = {
   available: boolean;
   url: string;
   engine: string;
+  remote?: boolean;
+  label?: string;
   detail: string;
 };
 

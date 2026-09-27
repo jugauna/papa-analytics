@@ -30,7 +30,9 @@ En internet (Ubuntu + Cloudflare): el frontend escucha solo en `127.0.0.1:3000`.
 2. En el Ubuntu, `.env` con `AUTH_SECRET` largo, `COOKIE_SECURE=true`, `CORS_ORIGINS=https://papa-analytics.jugauna.com` y `CLOUDFLARE_TUNNEL_TOKEN=...`.
 3. `docker compose --profile cloudflare up -d --build`
 
-**Depósito:** el analista remoto sube fotos sueltas (no ZIP) en `/deposito`. En el Ubuntu el tera está en `/mnt/vuelos` (Samba `\\192.168.0.206\vuelos` para la notebook). GeoTIFF / ZIP > 100 MB: copiá a `P:\mosaicos` o `data/incoming/` por Samba/SSH.
+**Depósito:** el analista remoto sube fotos sueltas (no ZIP) en `/deposito`. En el Ubuntu el tera está en `/mnt/vuelos` (Samba `\\192.168.0.206\vuelos` → `P:\`). Crudo en `P:\crudo`, mosaicos de proyectos en `P:\proyectos`.
+
+**Cosida:** una sola app (https://papa-analytics.jugauna.com). NodeODM corre en la Yoga (`docker compose --profile odm up -d`, puerto 3001 en LAN). En el Ubuntu, `.env` con `NODEODM_URL=http://<IP-YOGA>:3001`. Si la notebook está apagada, el botón queda en “Motor Yoga apagado”.
 
 En esta PC: [http://localhost:3000](http://localhost:3000). El puerto 3000 no queda abierto a la LAN.
 
@@ -60,7 +62,7 @@ Los GeoTIFFs grandes (1–3 GB) se convierten a COG en el backend. La primera im
 | Frontend (Next.js) | 127.0.0.1:3000 | UI + proxy API/tiles (túnel Cloudflare) |
 | Backend (FastAPI) | 127.0.0.1:8000 | Proyectos, VARI, zonas, PDF, login |
 | TiTiler | 127.0.0.1:8080 | Teselas XYZ de los COG |
-| NodeODM | 127.0.0.1:3001 | Fotogrametría (solo con `--profile odm`) |
+| NodeODM | 3001 | Fotogrametría en la Yoga (LAN, `--profile odm`). No va por Cloudflare. |
 
 API: [http://localhost:8000/docs](http://localhost:8000/docs)
 

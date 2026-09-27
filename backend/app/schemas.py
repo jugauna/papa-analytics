@@ -171,6 +171,8 @@ class OdmStatusOut(BaseModel):
     available: bool
     url: str
     engine: str = "NodeODM"
+    remote: bool = False
+    label: str = "NodeODM"
     detail: str = ""
 
 

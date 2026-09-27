@@ -18,6 +18,8 @@ from app.services.odm import (
     extract_zip,
     list_images,
     odm_available,
+    odm_is_remote,
+    odm_label,
     resolve_incoming,
 )
 from app.services.odm_worker import request_cancel, start_job
@@ -82,7 +84,13 @@ def _job_out(job: PhotogrammetryJob) -> OdmJobOut:
 @router.get("/status", response_model=OdmStatusOut)
 def odm_status():
     ok, detail = odm_available()
-    return OdmStatusOut(available=ok, url=settings.nodeodm_url, detail=detail)
+    return OdmStatusOut(
+        available=ok,
+        url=settings.nodeodm_url,
+        remote=odm_is_remote(),
+        label=odm_label(),
+        detail=detail,
+    )
 
 
 @router.get("/incoming")
@@ -132,10 +140,12 @@ async def create_job(
     project = get_project(db, project_id)
     ok, detail = odm_available()
     if not ok:
-        raise HTTPException(
-            status_code=503,
-            detail=f"{detail}. Levantá NodeODM con: docker compose --profile odm up -d",
+        hint = (
+            "Encendé la Yoga y en la carpeta del proyecto: docker compose --profile odm up -d"
+            if odm_is_remote()
+            else "Levantá NodeODM con: docker compose --profile odm up -d"
         )
+        raise HTTPException(status_code=503, detail=f"{detail}. {hint}")
     if preset not in PRESETS:
         raise HTTPException(status_code=400, detail="preset debe ser rapido, notebook o calidad")
 

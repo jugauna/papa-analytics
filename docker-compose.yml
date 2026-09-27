@@ -11,7 +11,7 @@ services:
       DATABASE_URL: sqlite:////data/papa.db
       TITILER_INTERNAL_URL: http://titiler:80
       BACKEND_PUBLIC_URL: http://backend:8000
-      NODEODM_URL: http://nodeodm:3000
+      NODEODM_URL: ${NODEODM_URL:-http://nodeodm:3000}
       MPLBACKEND: Agg
       AUTH_SECRET: ${AUTH_SECRET:-dev-change-me}
       BOOTSTRAP_ADMIN_USER: ${BOOTSTRAP_ADMIN_USER:-admin}
@@ -74,7 +74,7 @@ services:
     profiles: ["odm"]
     image: opendronemap/nodeodm:latest
     ports:
-      - "127.0.0.1:3001:3000"
+      - "3001:3000"
     command: --port 3000 --max_concurrency 4
     volumes:
       - odm_data:/var/www/data

@@ -89,8 +89,10 @@ export function LayerPanel({
             }`}
           >
             {odm?.available
-              ? "NodeODM en línea"
-              : "NodeODM apagado. En la raíz: docker compose --profile odm up -d"}
+              ? `Motor ${odm.label || "NodeODM"} en línea`
+              : odm?.remote
+                ? "Motor Yoga apagado. En la notebook: docker compose --profile odm up -d"
+                : "NodeODM apagado. En la raíz: docker compose --profile odm up -d"}
           </div>
           <label className="block text-xs text-zinc-400">
             Calidad
@@ -156,8 +158,9 @@ export function LayerPanel({
             </div>
           )}
           <p className="text-[11px] leading-relaxed text-zinc-500">
-            En esta Slim: enchufada, Docker con ~24 GB de RAM. 200–700 fotos. La Radeon no acelera
-            (va por CPU).
+            {odm?.remote
+              ? "La cosida corre en la Yoga (32 GB). El mosaico queda en el tera y el analista lo ve en esta web."
+              : "En esta Slim: enchufada, Docker con ~24 GB de RAM. 200–700 fotos. La Radeon no acelera (va por CPU)."}
           </p>
         </div>
         <div className="space-y-2 p-3">

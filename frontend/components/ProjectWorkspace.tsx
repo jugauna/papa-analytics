@@ -117,8 +117,13 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
 
   useEffect(() => {
     if (!showFlight) return;
-    api.odmStatus().then(setOdm).catch(() => undefined);
-    api.odmIncoming().then((res) => setIncoming(res.folders)).catch(() => undefined);
+    const loadOdm = () => {
+      api.odmStatus().then(setOdm).catch(() => undefined);
+      api.odmIncoming().then((res) => setIncoming(res.folders)).catch(() => undefined);
+    };
+    loadOdm();
+    const timer = window.setInterval(loadOdm, 15000);
+    return () => window.clearInterval(timer);
   }, [showFlight]);
 
   useEffect(() => {

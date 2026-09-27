@@ -12,6 +12,15 @@ if ! grep -q '^CLOUDFLARE_TUNNEL_TOKEN=.\+' .env; then
   exit 1
 fi
 
+if [[ -d /mnt/vuelos ]]; then
+  mkdir -p /mnt/vuelos/proyectos /mnt/vuelos/crudo /mnt/vuelos/mosaicos
+  dest_has=$(find /mnt/vuelos/proyectos -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -1 || true)
+  if [[ -z "$dest_has" && -d data/projects && -n "$(ls -A data/projects 2>/dev/null || true)" ]]; then
+    echo "Copiando data/projects existentes a /mnt/vuelos/proyectos"
+    cp -a data/projects/. /mnt/vuelos/proyectos/
+  fi
+fi
+
 COMPOSE=(docker compose -f docker-compose.yml)
 if [[ -f docker-compose.server.yml && -d /mnt/vuelos/crudo ]]; then
   COMPOSE+=(-f docker-compose.server.yml)
