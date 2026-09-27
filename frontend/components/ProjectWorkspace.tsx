@@ -17,7 +17,7 @@ import type {
   ZoneStats,
 } from "@/lib/types";
 import { formatElapsed, jobElapsedSeconds } from "@/lib/time";
-import { SessionBar } from "./SessionBar";
+import { AppHeader } from "./AppHeader";
 import { Inspector } from "./map/Inspector";
 import { LayerPanel } from "./map/LayerPanel";
 
@@ -466,34 +466,41 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
 
   return (
     <div className="flex h-dvh flex-col bg-ink-900">
-      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-ink-700 px-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <Link href="/" className="shrink-0 text-zinc-400 hover:text-white" title="Proyectos">
-            ☰
-          </Link>
-          {canEdit ? (
-            <input
-              defaultValue={project.name}
-              onBlur={(e) => rename(e.target.value)}
-              className="min-w-0 max-w-[42vw] truncate bg-transparent text-sm font-medium outline-none lg:max-w-none"
-            />
-          ) : (
-            <div className="min-w-0 truncate text-sm font-medium">{project.name}</div>
-          )}
-        </div>
-        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-          {user && <SessionBar user={user} />}
-          <button
-            onClick={() => {
-              setTab("reporte");
-              setSheet("inspect");
-            }}
-            className="rounded-md border border-ink-600 px-3 py-1.5 text-xs text-zinc-200 hover:border-zinc-400"
-          >
-            Exportar
-          </button>
-        </div>
-      </header>
+      {user ? (
+        <AppHeader
+          user={user}
+          current="visor"
+          left={
+            <div className="flex min-w-0 items-center gap-2">
+              <Link href="/" className="shrink-0 text-zinc-400 hover:text-white" title="Proyectos">
+                ☰
+              </Link>
+              {canEdit ? (
+                <input
+                  defaultValue={project.name}
+                  onBlur={(e) => rename(e.target.value)}
+                  className="min-w-0 max-w-[28vw] truncate bg-transparent text-sm font-medium outline-none lg:max-w-[12rem]"
+                />
+              ) : (
+                <div className="min-w-0 max-w-[28vw] truncate text-sm font-medium">{project.name}</div>
+              )}
+              <button
+                onClick={() => {
+                  setTab("reporte");
+                  setSheet("inspect");
+                }}
+                className="hidden rounded-md border border-ink-600 px-2 py-1 text-[11px] text-zinc-200 hover:border-zinc-400 sm:inline"
+              >
+                Exportar
+              </button>
+            </div>
+          }
+        />
+      ) : (
+        <header className="flex h-12 shrink-0 items-center border-b border-ink-700 px-3 text-sm text-zinc-400">
+          Cargando…
+        </header>
+      )}
 
       {busy && (
         <div className="flex items-center justify-between bg-sky-950/80 px-4 py-1.5 text-xs text-sky-100">

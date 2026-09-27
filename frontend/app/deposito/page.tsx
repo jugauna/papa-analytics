@@ -1,11 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { SessionBar } from "@/components/SessionBar";
+import { AppHeader } from "@/components/AppHeader";
 import { api } from "@/lib/api";
-import type { AuthUser, DepositoFlight } from "@/lib/types";
+import type { AuthUser, DepositoFile, DepositoFlight } from "@/lib/types";
 
 function todaySlug() {
   return new Date().toISOString().slice(0, 10);
@@ -22,19 +21,45 @@ export default function DepositoPage() {
   const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [flights, setFlights] = useState<DepositoFlight[]>([]);
+  const [files, setFiles] = useState<DepositoFile[]>([]);
   const [name, setName] = useState(todaySlug());
   const [selected, setSelected] = useState("");
-  const [busy, setBusy] = useState("");
-  const [progress, setProgress] = useState("");
+  const [percent, setPercent] = useState(0);
+  const [currentName, setCurrentName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [doneMessage, setDoneMessage] = useState("");
   const [error, setError] = useState("");
 
   const canEdit = user?.role === "admin" || user?.role === "editor";
+
+  async function loadFlights() {
+    const rows = await api.listDeposito();
+    setFlights(rows);
+    return rows;
+  }
+
+  async function loadFiles(flightName: string) {
+    if (!flightName) {
+      setFiles([]);
+      return;
+    }
+    const detail = await api.getDepositoFlight(flightName);
+    setFiles(detail.files);
+    setFlights((prev) =>
+      prev.map((row) => (row.name === detail.flight.name ? detail.flight : row)),
+    );
+  }
 
   async function load() {
     try {
       const me = await api.me();
       setUser(me);
-      setFlights(await api.listDeposito());
+      const rows = await loadFlights();
+      if (selected) await loadFiles(selected);
+      else if (rows[0]) {
+        setSelected(rows[0].name);
+        await loadFiles(rows[0].name);
+      }
     } catch {
       router.replace("/login");
     }
@@ -44,15 +69,26 @@ export default function DepositoPage() {
     load();
   }, []);
 
+  async function selectFlight(flightName: string) {
+    setSelected(flightName);
+    setDoneMessage("");
+    try {
+      await loadFiles(flightName);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo leer el vuelo");
+    }
+  }
+
   async function create(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    setDoneMessage("");
     try {
       const slug = name.trim().replace(/\s+/g, "-");
       const flight = await api.createDepositoFlight(slug);
-      setSelected(flight.name);
       setName(todaySlug());
-      await load();
+      await loadFlights();
+      await selectFlight(flight.name);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo crear el vuelo");
     }
@@ -62,24 +98,38 @@ export default function DepositoPage() {
     if (!list?.length) return;
     const target = selected || (await ensureFlight());
     if (!target) return;
-    const files = Array.from(list);
-    setBusy(target);
+    const chosen = Array.from(list);
+    setBusy(true);
     setError("");
-    let done = 0;
+    setDoneMessage("");
+    setPercent(0);
+    let uploaded = 0;
     let skipped = 0;
+    let bytes = 0;
     try {
-      for (const file of files) {
-        setProgress(`${done + 1}/${files.length} ${file.name}`);
-        const result = await api.uploadDepositoFile(target, file);
+      for (let index = 0; index < chosen.length; index += 1) {
+        const file = chosen[index];
+        setCurrentName(file.name);
+        const result = await api.uploadDepositoFile(target, file, (ratio) => {
+          setPercent(((index + ratio) / chosen.length) * 100);
+        });
         if (result.skipped) skipped += 1;
-        done += 1;
+        else uploaded += 1;
+        bytes += result.bytes;
+        setPercent(((index + 1) / chosen.length) * 100);
       }
-      setProgress(`Listo: ${done} archivos${skipped ? `, ${skipped} ya estaban` : ""}`);
-      await load();
+      await loadFlights();
+      await loadFiles(target);
+      const parts = [`Subida completada: ${chosen.length} archivo${chosen.length === 1 ? "" : "s"}`];
+      if (uploaded) parts.push(`${uploaded} nuevo${uploaded === 1 ? "" : "s"}`);
+      if (skipped) parts.push(`${skipped} ya estaba${skipped === 1 ? "" : "n"}`);
+      parts.push(formatBytes(bytes));
+      setDoneMessage(`${parts.join(" · ")} en ${target}`);
+      setCurrentName("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Falló la subida");
     } finally {
-      setBusy("");
+      setBusy(false);
     }
   }
 
@@ -87,7 +137,8 @@ export default function DepositoPage() {
     const slug = (name.trim() || todaySlug()).replace(/\s+/g, "-");
     try {
       const flight = await api.createDepositoFlight(slug);
-      setSelected(flight.name);
+      await loadFlights();
+      await selectFlight(flight.name);
       return flight.name;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Creá un vuelo primero");
@@ -95,17 +146,17 @@ export default function DepositoPage() {
     }
   }
 
+  if (!user) {
+    return (
+      <div className="flex h-dvh items-center justify-center bg-ink-900 text-sm text-zinc-400">
+        Cargando…
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-dvh bg-ink-900">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-700 px-4 py-3 sm:px-6">
-        <div className="flex items-center gap-3">
-          <Link href="/" className="text-zinc-400 hover:text-white">
-            ← Proyectos
-          </Link>
-          <div className="text-sm font-medium">Depósito</div>
-        </div>
-        {user && <SessionBar user={user} />}
-      </header>
+      <AppHeader user={user} current="deposito" />
 
       <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
         <p className="mb-6 text-sm text-zinc-500">
@@ -128,13 +179,17 @@ export default function DepositoPage() {
         )}
 
         {canEdit && (
-          <label className="mb-6 block cursor-pointer rounded-xl border border-dashed border-ink-600 bg-ink-800 px-4 py-8 text-center text-sm text-zinc-300">
-            {busy ? progress : selected ? `Subir fotos a ${selected}` : "Subir fotos (crea el vuelo si hace falta)"}
+          <label className="mb-3 block cursor-pointer rounded-xl border border-dashed border-ink-600 bg-ink-800 px-4 py-8 text-center text-sm text-zinc-300">
+            {busy
+              ? `Subiendo ${currentName || "archivo"}…`
+              : selected
+                ? `Elegí fotos para ${selected}`
+                : "Elegí fotos (crea el vuelo si hace falta)"}
             <input
               type="file"
               multiple
               className="hidden"
-              disabled={Boolean(busy)}
+              disabled={busy}
               onChange={(e) => {
                 upload(e.target.files);
                 e.target.value = "";
@@ -143,8 +198,27 @@ export default function DepositoPage() {
           </label>
         )}
 
+        {(busy || percent > 0) && (
+          <div className="mb-4">
+            <div className="mb-1 flex items-center justify-between text-xs text-zinc-400">
+              <span>{busy ? currentName || "Subiendo…" : "Progreso"}</span>
+              <span className="tabular-nums">{Math.round(percent)}%</span>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-ink-700">
+              <div
+                className="h-full rounded-full bg-emerald-500 transition-[width]"
+                style={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
+              />
+            </div>
+          </div>
+        )}
+
         {error && <p className="mb-4 text-sm text-red-300">{error}</p>}
-        {!busy && progress && <p className="mb-4 text-sm text-zinc-400">{progress}</p>}
+        {doneMessage && !busy && (
+          <p className="mb-4 rounded-md border border-emerald-800 bg-emerald-950/50 px-3 py-2 text-sm text-emerald-200">
+            {doneMessage}
+          </p>
+        )}
 
         <div className="space-y-2">
           {flights.length === 0 && (
@@ -154,7 +228,7 @@ export default function DepositoPage() {
             <button
               key={flight.name}
               type="button"
-              onClick={() => setSelected(flight.name)}
+              onClick={() => selectFlight(flight.name)}
               className={`flex w-full items-center justify-between rounded-lg border px-4 py-3 text-left text-sm ${
                 selected === flight.name
                   ? "border-zinc-400 bg-ink-800"
@@ -172,6 +246,22 @@ export default function DepositoPage() {
             </button>
           ))}
         </div>
+
+        {selected && files.length > 0 && (
+          <div className="mt-6">
+            <h2 className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">
+              Archivos en {selected}
+            </h2>
+            <ul className="divide-y divide-ink-700 rounded-lg border border-ink-700 bg-ink-800 text-sm">
+              {files.map((file) => (
+                <li key={file.name} className="flex items-center justify-between px-3 py-2">
+                  <span className="min-w-0 truncate text-zinc-200">{file.name}</span>
+                  <span className="shrink-0 text-[11px] text-zinc-500">{formatBytes(file.bytes)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </main>
     </div>
   );

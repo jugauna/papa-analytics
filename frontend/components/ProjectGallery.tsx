@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { SessionBar } from "@/components/SessionBar";
+import { AppHeader } from "@/components/AppHeader";
 import { api } from "@/lib/api";
 import type { AuthUser, Project } from "@/lib/types";
 
@@ -45,24 +45,13 @@ export function ProjectGallery() {
   }
 
   return (
-    <div className="min-h-screen bg-ink-900">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-700 px-4 py-3 sm:px-6">
-        <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-emerald-600 text-sm font-semibold">
-            P
-          </div>
-          <div>
-            <div className="text-sm font-medium tracking-wide">Papa Analytics</div>
-            <div className="text-[11px] text-zinc-500">GIS local para papa</div>
-          </div>
+    <div className="min-h-dvh bg-ink-900">
+      {user && <AppHeader user={user} current="proyectos" />}
+      {!user && (
+        <div className="border-b border-ink-700 px-4 py-3 text-[11px] text-zinc-500">
+          {backendOk === null ? "Conectando…" : backendOk ? "En línea" : "Offline"}
         </div>
-        <div className="flex items-center gap-4">
-          <div className="text-[11px] text-zinc-500">
-            {backendOk === null ? "Conectando…" : backendOk ? "En línea" : "Offline"}
-          </div>
-          {user && <SessionBar user={user} />}
-        </div>
-      </header>
+      )}
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
         <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">

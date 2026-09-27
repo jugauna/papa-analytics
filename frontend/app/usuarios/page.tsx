@@ -1,9 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { SessionBar } from "@/components/SessionBar";
+import { AppHeader } from "@/components/AppHeader";
 import { api } from "@/lib/api";
 import type { AuthUser, UserRole } from "@/lib/types";
 
@@ -64,16 +63,8 @@ export default function UsersPage() {
   }
 
   return (
-    <div className="min-h-screen bg-ink-900">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-700 px-4 py-3 sm:px-6">
-        <div className="flex items-center gap-3">
-          <Link href="/" className="text-zinc-400 hover:text-white">
-            ← Proyectos
-          </Link>
-          <div className="text-sm font-medium">Usuarios</div>
-        </div>
-        <SessionBar user={me} />
-      </header>
+    <div className="min-h-dvh bg-ink-900">
+      <AppHeader user={me} current="usuarios" />
       <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
         <form onSubmit={create} className="mb-8 grid grid-cols-1 gap-2 rounded-xl border border-ink-700 bg-ink-800 p-4 sm:grid-cols-[1fr_1fr_140px_auto]">
           <input

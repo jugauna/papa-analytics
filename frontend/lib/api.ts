@@ -96,15 +96,36 @@ export const api = {
       parse<{ flight: DepositoFlight; files: DepositoFile[] }>,
     ),
 
-  uploadDepositoFile: async (name: string, file: File) => {
-    const form = new FormData();
-    form.append("file", file);
-    const res = await req(`/api/deposito/vuelos/${encodeURIComponent(name)}/archivos`, {
-      method: "POST",
-      body: form,
-    });
-    return parse<DepositoFile>(res);
-  },
+  uploadDepositoFile: (name: string, file: File, onProgress?: (ratio: number) => void) =>
+    new Promise<DepositoFile>((resolve, reject) => {
+      const form = new FormData();
+      form.append("file", file);
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `/api/deposito/vuelos/${encodeURIComponent(name)}/archivos`);
+      xhr.withCredentials = true;
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) onProgress?.(event.loaded / event.total);
+      };
+      xhr.onload = () => {
+        try {
+          const body = xhr.responseText ? JSON.parse(xhr.responseText) : {};
+          if (xhr.status === 401) {
+            redirectLogin();
+            reject(new Error("Iniciá sesión"));
+            return;
+          }
+          if (xhr.status < 200 || xhr.status >= 300) {
+            reject(new Error(body.detail || xhr.statusText || "Falló la subida"));
+            return;
+          }
+          resolve(body as DepositoFile);
+        } catch (err) {
+          reject(err instanceof Error ? err : new Error("Falló la subida"));
+        }
+      };
+      xhr.onerror = () => reject(new Error("No se pudo conectar"));
+      xhr.send(form);
+    }),
 
   odmIncoming: () => req("/api/odm/incoming").then(parse<{ folders: IncomingFolder[] }>),
 
