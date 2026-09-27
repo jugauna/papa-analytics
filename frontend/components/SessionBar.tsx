@@ -20,13 +20,13 @@ export function SessionBar({ user }: { user: AuthUser }) {
   }
 
   return (
-    <div className="flex items-center gap-3 text-[11px] text-zinc-400">
-      <span>
+    <div className="flex items-center gap-2 text-[11px] text-zinc-400 sm:gap-3">
+      <span className="hidden sm:inline">
         {user.username}
         <span className="text-zinc-600"> · {ROLE_LABEL[user.role] || user.role}</span>
       </span>
       {user.role === "admin" && (
-        <Link href="/usuarios" className="hover:text-zinc-200">
+        <Link href="/usuarios" className="hidden hover:text-zinc-200 sm:inline">
           Usuarios
         </Link>
       )}

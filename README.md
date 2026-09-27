@@ -24,9 +24,15 @@ docker compose up -d --build
 
 La primera vez crea el **administrador** (usuario + contraseña de 8+). Después: **Usuarios** en el header para dar de alta editor/visor.
 
-En internet (Ubuntu): publicá **solo el puerto 3000**. API y teselas van por el mismo origen. Poné `AUTH_SECRET` largo en `.env`. Sin dominio/HTTPS las claves viajan en claro: usalo solo en red de confianza hasta tener certificado.
+En internet (Ubuntu + Cloudflare): el frontend escucha solo en `127.0.0.1:3000`. El túnel publica **https://papa-analytics.jugauna.com**.
 
-Desde otra PC en la misma red: `http://IP-DEL-SERVIDOR:3000`.
+1. En Cloudflare Zero Trust → Networks → Tunnels, creá un túnel y un hostname `papa-analytics.jugauna.com` → servicio `http://frontend:3000`.
+2. En el Ubuntu, `.env` con `AUTH_SECRET` largo, `COOKIE_SECURE=true`, `CORS_ORIGINS=https://papa-analytics.jugauna.com` y `CLOUDFLARE_TUNNEL_TOKEN=...`.
+3. `docker compose --profile cloudflare up -d --build`
+
+GeoTIFF / ZIP de vuelo > 100 MB: copiá a `data/incoming/` por SSH (límite de upload de Cloudflare Free/Pro).
+
+En esta PC: [http://localhost:3000](http://localhost:3000). El puerto 3000 no queda abierto a la LAN.
 
 Parar:
 
@@ -51,7 +57,7 @@ Los GeoTIFFs grandes (1–3 GB) se convierten a COG en el backend. La primera im
 
 | Servicio | Puerto | Rol |
 | --- | --- | --- |
-| Frontend (Next.js) | 3000 | UI + proxy API/tiles (el único público) |
+| Frontend (Next.js) | 127.0.0.1:3000 | UI + proxy API/tiles (túnel Cloudflare) |
 | Backend (FastAPI) | 127.0.0.1:8000 | Proyectos, VARI, zonas, PDF, login |
 | TiTiler | 127.0.0.1:8080 | Teselas XYZ de los COG |
 | NodeODM | 127.0.0.1:3001 | Fotogrametría (solo con `--profile odm`) |

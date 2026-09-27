@@ -39,6 +39,7 @@ export function LayerPanel({
   job,
   onCancelJob,
   canEdit = true,
+  className = "",
 }: {
   layers: Layer[];
   visible: Record<string, boolean>;
@@ -67,11 +68,12 @@ export function LayerPanel({
   job: OdmJob | null;
   onCancelJob: () => void;
   canEdit?: boolean;
+  className?: string;
 }) {
   if (showFlight) {
     const active = job && !["completed", "failed", "canceled"].includes(job.status);
     return (
-      <aside className="flex flex-col border-r border-ink-700 bg-ink-850">
+      <aside className={`flex h-full min-h-0 w-full flex-col border-r border-ink-700 bg-ink-850 ${className}`}>
         <div className="flex items-center justify-between border-b border-ink-700 px-3 py-3">
           <span className="text-xs font-medium uppercase tracking-wide text-zinc-300">
             Procesar vuelo
@@ -179,7 +181,7 @@ export function LayerPanel({
 
   if (showIndex) {
     return (
-      <aside className="flex flex-col border-r border-ink-700 bg-ink-850">
+      <aside className={`flex h-full min-h-0 w-full flex-col border-r border-ink-700 bg-ink-850 ${className}`}>
         <div className="flex items-center justify-between border-b border-ink-700 px-3 py-3">
           <span className="text-xs font-medium uppercase tracking-wide text-zinc-300">
             Generador de índice
@@ -223,11 +225,11 @@ export function LayerPanel({
   }
 
   return (
-    <aside className="flex flex-col border-r border-ink-700 bg-ink-850">
+    <aside className={`flex h-full min-h-0 w-full flex-col border-r border-ink-700 bg-ink-850 ${className}`}>
       <div className="border-b border-ink-700 px-3 py-3 text-xs font-medium uppercase tracking-wide text-zinc-400">
         Capas
       </div>
-      <div className="flex-1 space-y-1 p-2">
+      <div className="flex-1 space-y-1 overflow-auto p-2">
         {layers.length === 0 && (
           <p className="px-2 py-3 text-xs text-zinc-500">Todavía no hay capas.</p>
         )}

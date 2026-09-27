@@ -507,7 +507,10 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
 
     map.on("move", () => refreshDraw());
     mapRef.current = map;
+    const ro = new ResizeObserver(() => map.resize());
+    if (containerRef.current) ro.observe(containerRef.current);
     return () => {
+      ro.disconnect();
       map.remove();
       mapRef.current = null;
     };

@@ -65,7 +65,7 @@ export default function UsersPage() {
 
   return (
     <div className="min-h-screen bg-ink-900">
-      <header className="flex items-center justify-between border-b border-ink-700 px-6 py-3">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-700 px-4 py-3 sm:px-6">
         <div className="flex items-center gap-3">
           <Link href="/" className="text-zinc-400 hover:text-white">
             ← Proyectos
@@ -74,7 +74,7 @@ export default function UsersPage() {
         </div>
         <SessionBar user={me} />
       </header>
-      <main className="mx-auto max-w-3xl px-6 py-8">
+      <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
         <form onSubmit={create} className="mb-8 grid grid-cols-1 gap-2 rounded-xl border border-ink-700 bg-ink-800 p-4 sm:grid-cols-[1fr_1fr_140px_auto]">
           <input
             value={username}
@@ -107,7 +107,7 @@ export default function UsersPage() {
           {users.map((user) => (
             <div
               key={user.id}
-              className="flex items-center justify-between rounded-lg border border-ink-700 bg-ink-800 px-4 py-3 text-sm"
+              className="flex flex-col gap-3 rounded-lg border border-ink-700 bg-ink-800 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
             >
               <div>
                 <div className="font-medium">

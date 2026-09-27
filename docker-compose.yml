@@ -6,7 +6,6 @@ services:
       - "127.0.0.1:8000:8000"
     volumes:
       - ./data:/data
-      - "./Datos crudos/LOTE OTAMENDI/DJI_202609171110_001_DJISmartFarmWeb-Otamendi:/data/incoming/LOTE_OTAMENDI:ro"
     environment:
       DATA_DIR: /data
       DATABASE_URL: sqlite:////data/papa.db
@@ -48,13 +47,25 @@ services:
     build:
       context: ./frontend
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       BACKEND_URL: http://backend:8000
       TITILER_URL: http://titiler:80
+      HOSTNAME: 0.0.0.0
+      PORT: 3000
     depends_on:
       - backend
       - titiler
+
+  # Túnel Cloudflare: docker compose --profile cloudflare up -d
+  # En Zero Trust el hostname debe apuntar a http://frontend:3000
+  cloudflared:
+    profiles: ["cloudflare"]
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - frontend
 
   # Fotogrametría: solo se levanta con
   #   docker compose --profile odm up -d

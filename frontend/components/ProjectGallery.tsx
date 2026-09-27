@@ -45,7 +45,7 @@ export function ProjectGallery() {
 
   return (
     <div className="min-h-screen bg-ink-900">
-      <header className="flex items-center justify-between border-b border-ink-700 px-6 py-3">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-700 px-4 py-3 sm:px-6">
         <div className="flex items-center gap-3">
           <div className="flex h-8 w-8 items-center justify-center rounded-md bg-emerald-600 text-sm font-semibold">
             P
@@ -63,8 +63,8 @@ export function ProjectGallery() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-6 py-8">
-        <div className="mb-6 flex items-end justify-between">
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="text-xl font-medium">Todos los proyectos</h1>
             <p className="mt-1 text-sm text-zinc-500">
@@ -72,12 +72,12 @@ export function ProjectGallery() {
             </p>
           </div>
           {canEdit && (
-            <div className="flex gap-2">
+            <div className="flex w-full gap-2 sm:w-auto">
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Nombre del proyecto"
-                className="h-9 w-56 rounded-md border border-ink-600 bg-ink-800 px-3 text-sm outline-none focus:border-zinc-400"
+                className="h-9 min-w-0 flex-1 rounded-md border border-ink-600 bg-ink-800 px-3 text-sm outline-none focus:border-zinc-400 sm:w-56 sm:flex-none"
               />
               <button
                 onClick={create}

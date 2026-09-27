@@ -68,6 +68,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [job, setJob] = useState<OdmJob | null>(null);
   const [clock, setClock] = useState(() => Date.now());
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [sheet, setSheet] = useState<null | "layers" | "inspect">(null);
   const mapRef = useRef<CaptureHandle | null>(null);
   const canEdit = user?.role === "admin" || user?.role === "editor";
 
@@ -162,8 +163,15 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   }, [job?.id, job?.status]);
 
   useEffect(() => {
-    if (draftGeom) setTab("anotaciones");
+    if (draftGeom) {
+      setTab("anotaciones");
+      setSheet("inspect");
+    }
   }, [draftGeom]);
+
+  useEffect(() => {
+    if (showFlight || showIndex) setSheet("layers");
+  }, [showFlight, showIndex]);
 
   const boundaryId = zones.find((z) => z.role === "boundary")?.id;
 
@@ -450,33 +458,36 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
 
   if (!project) {
     return (
-      <div className="flex h-screen items-center justify-center bg-ink-900 text-sm text-zinc-400">
+      <div className="flex h-dvh items-center justify-center bg-ink-900 text-sm text-zinc-400">
         {error || "Cargando proyecto…"}
       </div>
     );
   }
 
   return (
-    <div className="flex h-screen flex-col bg-ink-900">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-ink-700 px-3">
-        <div className="flex items-center gap-3">
-          <Link href="/" className="text-zinc-400 hover:text-white" title="Proyectos">
+    <div className="flex h-dvh flex-col bg-ink-900">
+      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-ink-700 px-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <Link href="/" className="shrink-0 text-zinc-400 hover:text-white" title="Proyectos">
             ☰
           </Link>
           {canEdit ? (
             <input
               defaultValue={project.name}
               onBlur={(e) => rename(e.target.value)}
-              className="bg-transparent text-sm font-medium outline-none"
+              className="min-w-0 max-w-[42vw] truncate bg-transparent text-sm font-medium outline-none lg:max-w-none"
             />
           ) : (
-            <div className="text-sm font-medium">{project.name}</div>
+            <div className="min-w-0 truncate text-sm font-medium">{project.name}</div>
           )}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
           {user && <SessionBar user={user} />}
           <button
-            onClick={() => setTab("reporte")}
+            onClick={() => {
+              setTab("reporte");
+              setSheet("inspect");
+            }}
             className="rounded-md border border-ink-600 px-3 py-1.5 text-xs text-zinc-200 hover:border-zinc-400"
           >
             Exportar
@@ -507,7 +518,20 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
         </div>
       )}
 
-      <div className="grid min-h-0 flex-1 grid-cols-[260px_1fr_320px]">
+      <div className="relative flex min-h-0 flex-1">
+        {sheet && (
+          <button
+            type="button"
+            aria-label="Cerrar panel"
+            className="absolute inset-0 z-30 bg-black/50 lg:hidden"
+            onClick={() => setSheet(null)}
+          />
+        )}
+        <div
+          className={`h-full min-h-0 w-[260px] shrink-0 ${
+            sheet === "layers" ? "max-lg:flex" : "max-lg:hidden"
+          } max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:w-[min(20rem,90vw)] max-lg:flex-col lg:relative lg:flex lg:flex-col`}
+        >
         <LayerPanel
           layers={layers}
           visible={visible}
@@ -543,8 +567,9 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
           onCancelJob={cancelFlight}
           canEdit={canEdit}
         />
+        </div>
 
-        <div className="relative min-w-0">
+        <div className="relative min-h-0 min-w-0 flex-1">
           <DrawToolbar
             tool={tool}
             canEdit={canEdit}
@@ -618,6 +643,17 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
           )}
         </div>
 
+        <div
+          className={`h-full min-h-0 w-[320px] shrink-0 ${
+            sheet === "inspect" ? "max-lg:flex" : "max-lg:hidden"
+          } max-md:absolute max-md:inset-x-0 max-md:bottom-0 max-md:top-auto max-md:z-40 max-md:h-[min(72vh,32rem)] max-md:w-full max-md:flex-col max-md:rounded-t-xl md:max-lg:absolute md:max-lg:inset-y-0 md:max-lg:right-0 md:max-lg:left-auto md:max-lg:z-40 md:max-lg:w-[min(22rem,90vw)] md:max-lg:flex-col lg:relative lg:flex lg:flex-col`}
+        >
+          <div className="flex items-center justify-between border-b border-ink-700 px-3 py-2 lg:hidden">
+            <span className="text-xs font-medium uppercase tracking-wide text-zinc-300">Análisis</span>
+            <button type="button" className="text-zinc-400" onClick={() => setSheet(null)}>
+              Cerrar
+            </button>
+          </div>
         <Inspector
           tab={tab}
           setTab={setTab}
@@ -668,6 +704,23 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
           autoBusy={Boolean(busy)}
           canEdit={canEdit}
         />
+        </div>
+      </div>
+      <div className="relative z-50 grid shrink-0 grid-cols-2 border-t border-ink-700 bg-ink-850 pb-[env(safe-area-inset-bottom)] lg:hidden">
+        <button
+          type="button"
+          onClick={() => setSheet((s) => (s === "layers" ? null : "layers"))}
+          className={`py-3 text-sm ${sheet === "layers" ? "text-white" : "text-zinc-400"}`}
+        >
+          Capas
+        </button>
+        <button
+          type="button"
+          onClick={() => setSheet((s) => (s === "inspect" ? null : "inspect"))}
+          className={`py-3 text-sm ${sheet === "inspect" ? "text-white" : "text-zinc-400"}`}
+        >
+          Análisis
+        </button>
       </div>
     </div>
   );
@@ -685,7 +738,7 @@ function DrawToolbar({
   const btn = (id: DrawTool, label: string) => (
     <button
       onClick={() => setTool(id)}
-      className={`rounded-md px-2 py-1 text-[11px] ${
+      className={`rounded-md px-3 py-2 text-xs lg:px-2 lg:py-1 lg:text-[11px] ${
         tool === id ? "bg-white text-ink-900" : "text-zinc-300 hover:bg-ink-700"
       }`}
     >

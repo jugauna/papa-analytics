@@ -57,13 +57,14 @@ export function Inspector(props: {
   onPromoteBoundary?: (id: string) => void;
   autoBusy?: boolean;
   canEdit?: boolean;
+  className?: string;
 }) {
   const canEdit = props.canEdit !== false;
   const vari = props.layers.find((l) => l.kind === "vari");
   const maxCount = Math.max(1, ...(props.histogram?.counts ?? [1]));
 
   return (
-    <aside className="flex flex-col border-l border-ink-700 bg-ink-850">
+    <aside className={`flex h-full min-h-0 w-full flex-col border-l border-ink-700 bg-ink-850 ${props.className || ""}`}>
       <div className="flex border-b border-ink-700 text-[11px] uppercase tracking-wide">
         {(
           [
