@@ -3,7 +3,7 @@
 services:
   backend:
     environment:
-      NODEODM_URL: ${NODEODM_URL:-http://192.168.68.57:3001}
+      NODEODM_URL: ${NODEODM_URL:-http://192.168.0.219:3001}
     volumes:
       - ./data:/data
       - /mnt/vuelos/crudo:/data/incoming
