@@ -8,6 +8,22 @@ export type AuthUser = {
   created_at: string;
 };
 
+export type LoginEvent = {
+  id: string;
+  username: string;
+  ok: boolean;
+  reason: string;
+  ip: string;
+  created_at: string;
+};
+
+export type LoginEventPage = {
+  items: LoginEvent[];
+  total: number;
+  page: number;
+  pages: number;
+};
+
 export type LayerKind = "orthomosaic" | "dsm" | "vari" | "tgi";
 
 export type Layer = {

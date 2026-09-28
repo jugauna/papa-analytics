@@ -41,6 +41,18 @@ class AuthSession(Base):
     user: Mapped[User] = relationship(back_populates="sessions")
 
 
+class LoginEvent(Base):
+    __tablename__ = "login_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    username: Mapped[str] = mapped_column(String(80), default="")
+    user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    ok: Mapped[bool] = mapped_column(Boolean, default=False)
+    reason: Mapped[str] = mapped_column(String(80), default="")
+    ip: Mapped[str] = mapped_column(String(80), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+
 class Project(Base):
     __tablename__ = "projects"
 

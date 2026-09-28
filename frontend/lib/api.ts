@@ -5,6 +5,7 @@ import type {
   DepositoFlight,
   IncomingFolder,
   Layer,
+  LoginEventPage,
   OdmJob,
   OdmStatus,
   Project,
@@ -65,6 +66,9 @@ export const api = {
   logout: () => req("/api/auth/logout", { method: "POST" }).then((res) => parse<{ ok: boolean }>(res, false)),
 
   listUsers: () => req("/api/auth/users").then(parse<AuthUser[]>),
+
+  listAccesos: (page = 1) =>
+    req(`/api/auth/accesos?page=${page}&page_size=50`).then(parse<LoginEventPage>),
 
   createUser: (username: string, password: string, role: UserRole) =>
     req("/api/auth/users", {

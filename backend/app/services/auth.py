@@ -9,7 +9,9 @@ import bcrypt
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.models import AuthSession, User
+from fastapi import Request
+
+from app.models import AuthSession, LoginEvent, User
 
 ROLES = ("admin", "editor", "visor")
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9._-]{3,40}$")
@@ -130,6 +132,47 @@ def session_user(db: Session, token: str | None) -> User | None:
     if not user or not user.active:
         return None
     return user
+
+
+def client_ip(request: Request) -> str:
+    cf = (request.headers.get("cf-connecting-ip") or "").strip()
+    if cf:
+        return cf[:80]
+    forwarded = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    if forwarded:
+        return forwarded[:80]
+    host = request.client.host if request.client else ""
+    return (host or "")[:80]
+
+
+def record_login(
+    db: Session,
+    *,
+    username: str,
+    ok: bool,
+    reason: str = "",
+    ip: str = "",
+    user_id: str | None = None,
+) -> None:
+    db.add(
+        LoginEvent(
+            username=normalize_username(username)[:80],
+            user_id=user_id,
+            ok=ok,
+            reason=(reason or "")[:80],
+            ip=(ip or "")[:80],
+        )
+    )
+    db.commit()
+
+
+def list_login_events(db: Session, page: int = 1, page_size: int = 50) -> tuple[list[LoginEvent], int]:
+    page = max(1, page)
+    page_size = min(100, max(1, page_size))
+    query = db.query(LoginEvent).order_by(LoginEvent.created_at.desc())
+    total = query.count()
+    rows = query.offset((page - 1) * page_size).limit(page_size).all()
+    return rows, total
 
 
 def revoke_session(db: Session, token: str | None) -> None:

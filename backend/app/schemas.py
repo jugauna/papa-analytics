@@ -32,6 +32,22 @@ class AuthStatusOut(BaseModel):
     needs_setup: bool
 
 
+class LoginEventOut(BaseModel):
+    id: str
+    username: str
+    ok: bool
+    reason: str
+    ip: str
+    created_at: datetime
+
+
+class LoginEventPageOut(BaseModel):
+    items: list[LoginEventOut]
+    total: int
+    page: int
+    pages: int
+
+
 class ProjectCreate(BaseModel):
     name: str = "Proyecto sin nombre"
     notes: str = ""

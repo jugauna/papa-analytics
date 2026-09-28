@@ -1,17 +1,30 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from math import ceil
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import COOKIE_KWARGS, get_current_user, require_admin
 from app.core.config import settings
 from app.core.db import get_db
 from app.models import AuthSession, User
-from app.schemas import AuthStatusOut, LoginRequest, UserCreate, UserOut, UserUpdate
+from app.schemas import (
+    AuthStatusOut,
+    LoginEventOut,
+    LoginEventPageOut,
+    LoginRequest,
+    UserCreate,
+    UserOut,
+    UserUpdate,
+)
 from app.services.auth import (
     ROLES,
+    client_ip,
     create_session,
     create_user,
     get_user_by_username,
     hash_password,
+    list_login_events,
+    record_login,
     revoke_session,
     user_count,
     validate_password,
@@ -41,7 +54,7 @@ def auth_status(db: Session = Depends(get_db)):
 
 
 @router.post("/setup", response_model=UserOut)
-def setup_admin(payload: LoginRequest, response: Response, db: Session = Depends(get_db)):
+def setup_admin(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
     if user_count(db):
         raise HTTPException(status_code=400, detail="Ya hay un administrador")
     try:
@@ -49,16 +62,26 @@ def setup_admin(payload: LoginRequest, response: Response, db: Session = Depends
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     session = create_session(db, user)
+    record_login(db, username=user.username, ok=True, reason="", ip=client_ip(request), user_id=user.id)
     _set_session(response, session.id)
     return _user_out(user)
 
 
 @router.post("/login", response_model=UserOut)
-def login(payload: LoginRequest, response: Response, db: Session = Depends(get_db)):
+def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    ip = client_ip(request)
     user = get_user_by_username(db, payload.username)
-    if not user or not user.active or not verify_password(payload.password, user.password_hash):
+    if not user:
+        record_login(db, username=payload.username, ok=False, reason="usuario inexistente", ip=ip)
+        raise HTTPException(status_code=401, detail="Usuario o contraseña incorrectos")
+    if not user.active:
+        record_login(db, username=user.username, ok=False, reason="inactivo", ip=ip, user_id=user.id)
+        raise HTTPException(status_code=401, detail="Usuario o contraseña incorrectos")
+    if not verify_password(payload.password, user.password_hash):
+        record_login(db, username=user.username, ok=False, reason="contraseña", ip=ip, user_id=user.id)
         raise HTTPException(status_code=401, detail="Usuario o contraseña incorrectos")
     session = create_session(db, user)
+    record_login(db, username=user.username, ok=True, reason="", ip=ip, user_id=user.id)
     _set_session(response, session.id)
     return _user_out(user)
 
@@ -73,6 +96,33 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
 @router.get("/me", response_model=UserOut)
 def me(user: User = Depends(get_current_user)):
     return _user_out(user)
+
+
+@router.get("/accesos", response_model=LoginEventPageOut)
+def list_accesos(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=100),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    rows, total = list_login_events(db, page=page, page_size=page_size)
+    pages = max(1, ceil(total / page_size)) if total else 1
+    return LoginEventPageOut(
+        items=[
+            LoginEventOut(
+                id=row.id,
+                username=row.username,
+                ok=row.ok,
+                reason=row.reason,
+                ip=row.ip,
+                created_at=row.created_at,
+            )
+            for row in rows
+        ],
+        total=total,
+        page=page,
+        pages=pages,
+    )
 
 
 @router.get("/users", response_model=list[UserOut])
