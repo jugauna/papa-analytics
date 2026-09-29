@@ -37,7 +37,7 @@ class FileAuthMiddleware(BaseHTTPMiddleware):
             if not verify_file_token(request.url.path, token):
                 db = SessionLocal()
                 try:
-                    user = session_user(db, request.cookies.get(settings.cookie_name))
+                    user = session_user(db, request.cookies.get(settings.cookie_name), touch=True)
                 finally:
                     db.close()
                 if not user:

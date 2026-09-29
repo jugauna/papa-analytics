@@ -101,12 +101,29 @@ def bootstrap_admin(db: Session) -> User | None:
     return user
 
 
+def as_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
+def idle_delta() -> timedelta:
+    return timedelta(minutes=max(1, settings.session_idle_minutes))
+
+
+def online_cutoff() -> datetime:
+    return utcnow() - timedelta(seconds=max(15, settings.session_online_seconds))
+
+
 def create_session(db: Session, user: User) -> AuthSession:
     now = utcnow()
     db.query(AuthSession).filter(AuthSession.user_id == user.id, AuthSession.expires_at < now).delete()
     session = AuthSession(
         user_id=user.id,
         created_at=now,
+        last_seen=now,
         expires_at=now + timedelta(days=max(1, settings.session_days)),
     )
     db.add(session)
@@ -115,23 +132,54 @@ def create_session(db: Session, user: User) -> AuthSession:
     return session
 
 
-def session_user(db: Session, token: str | None) -> User | None:
+def _session_row(db: Session, token: str | None) -> AuthSession | None:
     if not token:
         return None
     row = db.get(AuthSession, token)
     if not row:
         return None
-    expires = row.expires_at
-    if expires.tzinfo is None:
-        expires = expires.replace(tzinfo=timezone.utc)
-    if expires < utcnow():
+    now = utcnow()
+    expires = as_utc(row.expires_at)
+    last_seen = as_utc(row.last_seen) or as_utc(row.created_at) or now
+    if (expires and expires < now) or last_seen + idle_delta() < now:
         db.delete(row)
         db.commit()
+        return None
+    return row
+
+
+def touch_session(db: Session, token: str | None, *, force: bool = False) -> None:
+    row = db.get(AuthSession, token) if token else None
+    if not row:
+        return
+    now = utcnow()
+    last_seen = as_utc(row.last_seen)
+    if not force and last_seen and now - last_seen < timedelta(seconds=15):
+        return
+    row.last_seen = now
+    db.commit()
+
+
+def session_user(db: Session, token: str | None, *, touch: bool = False) -> User | None:
+    row = _session_row(db, token)
+    if not row:
         return None
     user = db.get(User, row.user_id)
     if not user or not user.active:
         return None
+    if touch:
+        touch_session(db, token)
     return user
+
+
+def user_is_online(db: Session, user_id: str) -> bool:
+    cutoff = online_cutoff()
+    rows = db.query(AuthSession).filter(AuthSession.user_id == user_id).all()
+    for row in rows:
+        last_seen = as_utc(row.last_seen) or as_utc(row.created_at)
+        if last_seen and last_seen >= cutoff:
+            return True
+    return False
 
 
 def client_ip(request: Request) -> str:

@@ -35,6 +35,8 @@ export default function DepositoPage() {
 
   const canEdit = user?.role === "admin" || user?.role === "editor";
   const canAdmin = user?.role === "admin";
+  const selectedFlight = flights.find((row) => row.name === selected);
+  const selectedHasFiles = (selectedFlight?.files ?? files.length) > 0;
 
   async function loadFlights() {
     const rows = await api.listDeposito();
@@ -218,8 +220,10 @@ export default function DepositoPage() {
             {busy
               ? `Subiendo ${currentName || "archivo"}…`
               : selected
-                ? `Elegí fotos para ${selected}`
-                : "Elegí fotos (crea el vuelo si hace falta)"}
+                ? selectedHasFiles
+                  ? `Continuar subiendo archivos a ${selected}`
+                  : "Carpeta elegida para subir archivos"
+                : "Elegí una carpeta y después las fotos"}
             <input
               type="file"
               multiple
@@ -264,7 +268,7 @@ export default function DepositoPage() {
               key={flight.name}
               className={`flex w-full items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm ${
                 selected === flight.name
-                  ? "border-zinc-400 bg-ink-800"
+                  ? "border-emerald-500 bg-emerald-950/40"
                   : "border-ink-700 bg-ink-800/60 hover:border-ink-500"
               }`}
             >
@@ -281,7 +285,9 @@ export default function DepositoPage() {
               </button>
               <div className="flex shrink-0 items-center gap-2">
                 {selected === flight.name && (
-                  <span className="text-[11px] text-zinc-400">elegido</span>
+                  <span className="rounded-md bg-emerald-900/80 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                    Elegido
+                  </span>
                 )}
                 {canAdmin && (
                   <button

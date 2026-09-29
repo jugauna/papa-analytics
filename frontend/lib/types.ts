@@ -6,6 +6,7 @@ export type AuthUser = {
   role: UserRole;
   active: boolean;
   created_at: string;
+  online?: boolean;
 };
 
 export type LoginEvent = {

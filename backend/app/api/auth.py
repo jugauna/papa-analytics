@@ -27,6 +27,7 @@ from app.services.auth import (
     record_login,
     revoke_session,
     user_count,
+    user_is_online,
     validate_password,
     verify_password,
 )
@@ -34,13 +35,14 @@ from app.services.auth import (
 router = APIRouter()
 
 
-def _user_out(user: User) -> UserOut:
+def _user_out(user: User, db: Session | None = None) -> UserOut:
     return UserOut(
         id=user.id,
         username=user.username,
         role=user.role,
         active=user.active,
         created_at=user.created_at,
+        online=user_is_online(db, user.id) if db else False,
     )
 
 
@@ -64,7 +66,7 @@ def setup_admin(payload: LoginRequest, request: Request, response: Response, db:
     session = create_session(db, user)
     record_login(db, username=user.username, ok=True, reason="", ip=client_ip(request), user_id=user.id)
     _set_session(response, session.id)
-    return _user_out(user)
+    return _user_out(user, db)
 
 
 @router.post("/login", response_model=UserOut)
@@ -83,7 +85,7 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
     session = create_session(db, user)
     record_login(db, username=user.username, ok=True, reason="", ip=ip, user_id=user.id)
     _set_session(response, session.id)
-    return _user_out(user)
+    return _user_out(user, db)
 
 
 @router.post("/logout")
@@ -94,8 +96,8 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
 
 
 @router.get("/me", response_model=UserOut)
-def me(user: User = Depends(get_current_user)):
-    return _user_out(user)
+def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _user_out(user, db)
 
 
 @router.get("/accesos", response_model=LoginEventPageOut)
@@ -128,7 +130,7 @@ def list_accesos(
 @router.get("/users", response_model=list[UserOut])
 def list_users(db: Session = Depends(get_db), _: User = Depends(require_admin)):
     rows = db.query(User).order_by(User.created_at.asc()).all()
-    return [_user_out(row) for row in rows]
+    return [_user_out(row, db) for row in rows]
 
 
 @router.post("/users", response_model=UserOut)
@@ -141,7 +143,7 @@ def add_user(payload: UserCreate, db: Session = Depends(get_db), _: User = Depen
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     db.commit()
     db.refresh(user)
-    return _user_out(user)
+    return _user_out(user, db)
 
 
 @router.patch("/users/{user_id}", response_model=UserOut)
@@ -173,4 +175,4 @@ def update_user(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
     db.commit()
     db.refresh(user)
-    return _user_out(user)
+    return _user_out(user, db)

@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     bootstrap_admin_user: str = "admin"
     bootstrap_admin_password: str = ""
     session_days: int = 14
+    session_idle_minutes: int = 60
+    session_online_seconds: int = 120
     cookie_secure: bool = False
     cookie_name: str = "papa_session"
 

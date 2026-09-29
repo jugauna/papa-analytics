@@ -26,6 +26,7 @@ class UserOut(BaseModel):
     role: str
     active: bool
     created_at: datetime
+    online: bool = False
 
 
 class AuthStatusOut(BaseModel):

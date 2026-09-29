@@ -35,6 +35,7 @@ def init_db() -> None:
     _migrate_project_flight()
     _migrate_zone_role()
     _migrate_layer_stats()
+    _migrate_session_last_seen()
     _bootstrap_admin()
 
 
@@ -119,3 +120,20 @@ def _migrate_layer_stats() -> None:
             conn.exec_driver_sql("ALTER TABLE layers ADD COLUMN gsd_cm FLOAT")
         if "file_bytes" not in cols:
             conn.exec_driver_sql("ALTER TABLE layers ADD COLUMN file_bytes INTEGER DEFAULT 0")
+
+
+def _migrate_session_last_seen() -> None:
+    if not settings.database_url.startswith("sqlite"):
+        return
+    with engine.begin() as conn:
+        existing = conn.exec_driver_sql(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='auth_sessions'"
+        )
+        if existing.first() is None:
+            return
+        cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(auth_sessions)")}
+        if "last_seen" not in cols:
+            conn.exec_driver_sql("ALTER TABLE auth_sessions ADD COLUMN last_seen DATETIME")
+            conn.exec_driver_sql(
+                "UPDATE auth_sessions SET last_seen = CURRENT_TIMESTAMP WHERE last_seen IS NULL"
+            )

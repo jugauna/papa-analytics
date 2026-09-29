@@ -62,6 +62,14 @@ export default function UsersPage() {
   }, []);
 
   useEffect(() => {
+    if (tab !== "usuarios" || !me) return;
+    const timer = window.setInterval(() => {
+      api.listUsers().then(setUsers).catch(() => {});
+    }, 20000);
+    return () => window.clearInterval(timer);
+  }, [tab, me]);
+
+  useEffect(() => {
     if (tab !== "accesos" || !me) return;
     loadAccesos(1).catch((err) => {
       setError(err instanceof Error ? err.message : "No se pudieron leer los accesos");
@@ -159,9 +167,15 @@ export default function UsersPage() {
                   className="flex flex-col gap-3 rounded-lg border border-ink-700 bg-ink-800 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div>
-                    <div className="font-medium">
+                    <div className="flex items-center gap-2 font-medium">
+                      <span
+                        title={user.online ? "En línea" : "Desconectado"}
+                        className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${
+                          user.online ? "bg-emerald-400" : "bg-zinc-600"
+                        }`}
+                      />
                       {user.username}
-                      {!user.active && <span className="ml-2 text-[11px] text-zinc-500">inactivo</span>}
+                      {!user.active && <span className="text-[11px] font-normal text-zinc-500">inactivo</span>}
                     </div>
                     <div className="text-[11px] text-zinc-500">{user.role}</div>
                   </div>
