@@ -24,7 +24,14 @@ from app.schemas import (
 from app.services.cog import project_dir, to_cog
 from app.services.flight import as_utc, duration_seconds, ensure_project_context, format_art, format_duration, weather_dict
 from app.services.indices import compute_index, histogram
-from app.services.layers import KIND_FILES, extra_qs, fill_missing_layer_stats, layer_out, upsert_layer
+from app.services.layers import (
+    KIND_FILES,
+    adopt_shared_rasters,
+    extra_qs,
+    fill_missing_layer_stats,
+    layer_out,
+    upsert_layer,
+)
 from app.services.pdf import _decode_image, _fetch_preview, _weather_line, build_layer_pages, build_report
 from app.services.sample_raster import write_sample_field
 from app.services.weather import normalize_sky
@@ -109,6 +116,8 @@ def get_project_detail(
     if not project:
         raise HTTPException(status_code=404, detail="Proyecto no encontrado")
     project = ensure_project_context(db, project)
+    adopt_shared_rasters(db, project.id)
+    db.expire(project, ["layers"])
     fill_missing_layer_stats(db, project.layers)
     return _detail(project, _titiler_public(titiler))
 
@@ -150,6 +159,8 @@ def list_layers(
     db: Session = Depends(get_db),
 ):
     project = get_project(db, project_id)
+    adopt_shared_rasters(db, project.id)
+    db.expire(project, ["layers"])
     return [layer_out(layer, _titiler_public(titiler)) for layer in project.layers]
 
 

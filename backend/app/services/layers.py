@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from app.core.config import settings
@@ -7,6 +8,11 @@ from app.models import Layer
 from app.schemas import LayerOut
 from app.services.cog import inspect_raster, titiler_file_url
 from app.services.flight import gsd_cm
+
+log = logging.getLogger("layers")
+
+# Productos del cosido. Al abrir el proyecto, el lado que no procesó los toma del disco compartido.
+STITCH_KINDS = ("orthomosaic", "dsm", "multispectral")
 
 
 KIND_FILES = {
@@ -119,3 +125,34 @@ def upsert_layer(db, project_id: str, kind: str, cog_path: Path, filename: str) 
     layer.file_bytes = Path(cog_path).stat().st_size if Path(cog_path).exists() else 0
     db.flush()
     return layer
+
+
+def adopt_shared_rasters(db, project_id: str) -> None:
+    folder = settings.projects_dir / project_id
+    if not folder.is_dir():
+        return
+    existing = {
+        layer.kind: layer
+        for layer in db.query(Layer).filter(Layer.project_id == project_id)
+    }
+    changed = False
+    for kind in STITCH_KINDS:
+        path = folder / KIND_FILES[kind]
+        if not path.is_file():
+            continue
+        try:
+            size = path.stat().st_size
+        except OSError:
+            continue
+        if size <= 0:
+            continue
+        current = existing.get(kind)
+        if current and current.file_bytes == size and Path(current.cog_path) == path:
+            continue
+        try:
+            upsert_layer(db, project_id, kind, path, path.name)
+            changed = True
+        except Exception:
+            log.warning("No se pudo registrar %s del proyecto %s", kind, project_id, exc_info=True)
+    if changed:
+        db.commit()
