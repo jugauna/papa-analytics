@@ -9,7 +9,7 @@ from app.core.db import get_db
 from app.models import Layer, User, Zone
 from app.schemas import ZoneCreate, ZoneOut, ZoneStatsOut, ZoneUpdate
 from app.services.zonal import area_from_geojson, as_geometry, dumps, feature_collection, parse_uploaded_geometry, stats_for_zone
-from app.services.zoning import READINGS, auto_boundary, auto_vari_zones, reading_zones
+from app.services.zoning import INDEX_KINDS, INDEX_LABELS, READINGS, auto_boundary, auto_index_zones, reading_zones
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
 
@@ -113,14 +113,25 @@ async def import_boundary(
     return _zone_out(zone)
 
 
+def _index_layer(project, kind: str) -> Layer:
+    if kind not in INDEX_KINDS:
+        raise HTTPException(status_code=400, detail="Índice no soportado")
+    layer = next((item for item in project.layers if item.kind == kind), None)
+    if not layer:
+        label = INDEX_LABELS[kind]
+        raise HTTPException(status_code=400, detail=f"Generá {label} primero")
+    return layer
+
+
 @router.post("/{project_id}/zones/auto-vari", response_model=list[ZoneOut])
 def generate_vari_zones(
-    project_id: str, db: Session = Depends(get_db), _: User = Depends(require_editor)
+    project_id: str,
+    kind: str = Query("vari"),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_editor),
 ):
     project = get_project(db, project_id)
-    vari = next((layer for layer in project.layers if layer.kind == "vari"), None)
-    if not vari:
-        raise HTTPException(status_code=400, detail="Generá VARI primero")
+    layer = _index_layer(project, kind)
     boundary = (
         db.query(Zone)
         .filter(Zone.project_id == project.id, Zone.role == "boundary")
@@ -128,7 +139,7 @@ def generate_vari_zones(
     )
     clip = json.loads(boundary.geojson) if boundary else None
     try:
-        rows = auto_vari_zones(vari.cog_path, clip)
+        rows = auto_index_zones(layer.cog_path, kind, clip)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     db.query(Zone).filter(Zone.project_id == project.id, Zone.role == "vari_class").delete()
@@ -178,14 +189,15 @@ def _store_rows(db: Session, project_id: str, rows: list[dict], replace_role: st
 
 @router.post("/{project_id}/zones/auto-boundary", response_model=ZoneOut)
 def generate_boundary(
-    project_id: str, db: Session = Depends(get_db), _: User = Depends(require_editor)
+    project_id: str,
+    kind: str = Query("vari"),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_editor),
 ):
     project = get_project(db, project_id)
-    vari = next((layer for layer in project.layers if layer.kind == "vari"), None)
-    if not vari:
-        raise HTTPException(status_code=400, detail="Generá VARI primero")
+    layer = _index_layer(project, kind)
     try:
-        row = auto_boundary(vari.cog_path)
+        row = auto_boundary(layer.cog_path, kind)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     _clear_boundary(db, project.id)

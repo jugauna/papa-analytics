@@ -30,6 +30,15 @@ type CaptureHandle = {
   capture: () => string | null;
 };
 
+type IndexKind = "vari" | "tgi" | "ndvi" | "ndre";
+const INDEX_KINDS: IndexKind[] = ["vari", "tgi", "ndvi", "ndre"];
+const INDEX_LABELS: Record<IndexKind, string> = {
+  vari: "VARI",
+  tgi: "TGI",
+  ndvi: "NDVI",
+  ndre: "NDRE",
+};
+
 export function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [project, setProject] = useState<Project | null>(null);
   const [zones, setZones] = useState<Zone[]>([]);
@@ -49,6 +58,8 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     ndvi: false,
     ndre: false,
   });
+  const [zoneKind, setZoneKind] = useState<IndexKind | null>(null);
+  const visibleRef = useRef(visible);
   const [draftGeom, setDraftGeom] = useState<GeoJSON.Polygon | null>(null);
   const [draftName, setDraftName] = useState("ÁREA");
   const [draftColor, setDraftColor] = useState("#f472b6");
@@ -86,6 +97,22 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     for (const layer of layers) map[layer.kind] = layer;
     return map;
   }, [layers]);
+  visibleRef.current = visible;
+  const activeKind: IndexKind | null =
+    zoneKind && visible[zoneKind] && layerByKind[zoneKind]
+      ? zoneKind
+      : INDEX_KINDS.find((kind) => visible[kind] && layerByKind[kind]) ?? null;
+
+  function trackVisible(
+    updater: Record<string, boolean> | ((prev: Record<string, boolean>) => Record<string, boolean>),
+  ) {
+    const prev = visibleRef.current;
+    const next = typeof updater === "function" ? updater(prev) : updater;
+    const turned = INDEX_KINDS.filter((kind) => next[kind] && !prev[kind]);
+    if (turned.length) setZoneKind(turned[turned.length - 1]);
+    visibleRef.current = next;
+    setVisible(next);
+  }
 
   const load = useCallback(async () => {
     const [proj, z] = await Promise.all([api.getProject(projectId), api.listZones(projectId)]);
@@ -271,7 +298,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
       ...(wantNdre ? ["ndre" as const] : []),
     ];
     if (!indices.length) return;
-    const labels: Record<string, string> = { vari: "VARI", tgi: "TGI", ndvi: "NDVI", ndre: "NDRE" };
+    const labels = INDEX_LABELS;
     setIndexStartedAt(Date.now());
     setClock(Date.now());
     try {
@@ -281,9 +308,11 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
         await api.generateIndices(projectId, [kind]);
       }
       await load();
+      const last = indices[indices.length - 1];
+      setZoneKind(last);
       setVisible((v) => {
         const next = { ...v, vari: false, tgi: false, ndvi: false, ndre: false };
-        next[indices[indices.length - 1]] = true;
+        next[last] = true;
         return next;
       });
       setShowIndex(false);
@@ -375,10 +404,15 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   }
 
   async function detectLote() {
+    if (!activeKind) {
+      setError("Prendé un índice en Capas.");
+      return;
+    }
+    const kind = activeKind;
     setBusy("Detectando lote…");
     setError("");
     try {
-      const zone = await api.autoBoundary(projectId);
+      const zone = await api.autoBoundary(projectId, kind);
       setZones((list) => [...list.filter((z) => z.role !== "boundary"), zone]);
       setSelectedZoneId(zone.id);
       setTab("anotaciones");
@@ -417,22 +451,25 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   }
 
   async function generateVariZones() {
-    setBusy("Generando zonas VARI…");
+    if (!activeKind) {
+      setError("Prendé un índice en Capas.");
+      return;
+    }
+    const kind = activeKind;
+    setBusy(`Generando zonas ${INDEX_LABELS[kind]}…`);
     setError("");
     try {
-      const created = await api.autoVariZones(projectId);
+      const created = await api.autoVariZones(projectId, kind);
       setZones((list) => [...list.filter((z) => z.role !== "vari_class"), ...created]);
-      setVisible((v) => ({ ...v, vari: true }));
+      setVisible((v) => ({ ...v, [kind]: true }));
       setTab("anotaciones");
-      if (layerByKind.vari) {
-        const next: Record<string, ZoneStats> = {};
-        await Promise.all(
-          created.map(async (zone) => {
-            next[zone.id] = await api.zoneStats(projectId, zone.id, "vari");
-          }),
-        );
-        setStats((prev) => ({ ...prev, ...next }));
-      }
+      const next: Record<string, ZoneStats> = {};
+      await Promise.all(
+        created.map(async (zone) => {
+          next[zone.id] = await api.zoneStats(projectId, zone.id, kind);
+        }),
+      );
+      setStats((prev) => ({ ...prev, ...next }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudieron generar las zonas");
     } finally {
@@ -580,7 +617,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
         <LayerPanel
           layers={layers}
           visible={visible}
-          setVisible={setVisible}
+          setVisible={trackVisible}
           showIndex={showIndex}
           setShowIndex={setShowIndex}
           wantVari={wantVari}
@@ -747,6 +784,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
             setTool("pan");
           }}
           onAutoZones={generateVariZones}
+          zoneKind={activeKind}
           onDetectLote={detectLote}
           onReading={generateReading}
           onImportLote={importLote}

@@ -237,11 +237,15 @@ export const api = {
     return res.json();
   },
 
-  autoVariZones: (projectId: string) =>
-    req(`/api/projects/${projectId}/zones/auto-vari`, { method: "POST" }).then(parse<Zone[]>),
+  autoVariZones: (projectId: string, kind = "vari") =>
+    req(`/api/projects/${projectId}/zones/auto-vari?kind=${encodeURIComponent(kind)}`, {
+      method: "POST",
+    }).then(parse<Zone[]>),
 
-  autoBoundary: (projectId: string) =>
-    req(`/api/projects/${projectId}/zones/auto-boundary`, { method: "POST" }).then(parse<Zone>),
+  autoBoundary: (projectId: string, kind = "vari") =>
+    req(`/api/projects/${projectId}/zones/auto-boundary?kind=${encodeURIComponent(kind)}`, {
+      method: "POST",
+    }).then(parse<Zone>),
 
   readingZones: (projectId: string, recipe: "barbecho" | "pastizal" | "papa") =>
     req(`/api/projects/${projectId}/zones/readings/${recipe}`, { method: "POST" }).then(parse<Zone[]>),

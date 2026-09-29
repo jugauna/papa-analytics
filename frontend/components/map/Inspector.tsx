@@ -4,6 +4,20 @@ import type { Histogram, Layer, Project, Zone, ZoneStats } from "@/lib/types";
 
 type Tab = "visual" | "anotaciones" | "info" | "reporte";
 
+const INDEX_LABELS: Record<string, string> = {
+  vari: "VARI",
+  tgi: "TGI",
+  ndvi: "NDVI",
+  ndre: "NDRE",
+};
+
+const ZONE_HELP: Record<string, string> = {
+  vari: "Suelo por debajo de 0,02. El resto del lote se parte en tercios: débil, media y vigorosa.",
+  tgi: "El suelo es el cuarto más bajo de este lote. El resto se parte en tercios. No usa la tabla de NDVI.",
+  ndvi: "Suelo por debajo de 0,2. El resto del lote se parte en tercios. La tabla de referencia no define estos cortes.",
+  ndre: "El suelo es el cuarto más bajo de este lote. El resto se parte en tercios. El NDRE no usa la tabla de NDVI.",
+};
+
 const COLORMAPS = [
   { id: "rdylgn", label: "Rojo-verde" },
   { id: "spectral", label: "Espectral" },
@@ -50,6 +64,7 @@ export function Inspector(props: {
   weatherSky: string;
   setWeatherSky: (s: string) => void;
   onAutoZones?: () => void;
+  zoneKind?: "vari" | "tgi" | "ndvi" | "ndre" | null;
   onDetectLote?: () => void;
   onReading?: (recipe: "barbecho" | "pastizal" | "papa") => void;
   onImportLote?: (file: File) => void;
@@ -61,6 +76,9 @@ export function Inspector(props: {
 }) {
   const canEdit = props.canEdit !== false;
   const vari = props.layers.find((l) => l.kind === "vari");
+  const hasIndex = props.layers.some((layer) => layer.kind in INDEX_LABELS);
+  const zoneKind = props.zoneKind && props.layers.some((layer) => layer.kind === props.zoneKind) ? props.zoneKind : null;
+  const zoneLabel = zoneKind ? INDEX_LABELS[zoneKind] : "";
   const maxCount = Math.max(1, ...(props.histogram?.counts ?? [1]));
 
   return (
@@ -105,55 +123,65 @@ export function Inspector(props: {
               />
             </div>
 
+            {hasIndex && canEdit && (
+              <div>
+                <div className="text-xs font-medium uppercase tracking-wide text-zinc-300">
+                  {zoneLabel ? `Zonas ${zoneLabel}` : "Zonas"}
+                </div>
+                <button
+                  onClick={props.onAutoZones}
+                  disabled={props.autoBusy || !zoneKind}
+                  className="mt-2 w-full rounded-md bg-sky-600 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+                >
+                  {zoneLabel ? `Generar zonas ${zoneLabel}` : "Generar zonas"}
+                </button>
+                <p className="mt-1 text-[11px] text-zinc-500">
+                  {zoneKind
+                    ? ZONE_HELP[zoneKind]
+                    : "Prendé VARI, TGI, NDVI o NDRE en Capas. Si hay varios, se usa el último que prendiste."}
+                  {" "}Si hay lote, recorta el análisis.
+                </p>
+                <button
+                  onClick={props.onDetectLote}
+                  disabled={props.autoBusy || !zoneKind}
+                  className="mt-2 w-full rounded-md border border-ink-500 py-1.5 text-xs disabled:opacity-50"
+                >
+                  Detectar lote
+                </button>
+                {vari && (
+                  <>
+                    <div className="mt-3 text-[11px] uppercase text-zinc-500">Lecturas VARI</div>
+                    <div className="mt-1 grid grid-cols-1 gap-1">
+                      {(
+                        [
+                          ["barbecho", "Malezas en barbecho"],
+                          ["pastizal", "Malezas en pastizal"],
+                          ["papa", "Papa: emergencia y lomos"],
+                        ] as const
+                      ).map(([id, label]) => (
+                        <button
+                          key={id}
+                          onClick={() => props.onReading?.(id)}
+                          disabled={props.autoBusy}
+                          className="rounded-md border border-ink-600 py-1.5 text-left px-2 text-[11px] text-zinc-300 hover:border-zinc-400 disabled:opacity-50"
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="mt-1 text-[11px] text-zinc-500">
+                      Estas lecturas usan solo VARI, en hectáreas. No separan maleza de papa.
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
             {vari ? (
               <>
                 <div>
                   <div className="text-xs font-medium uppercase tracking-wide text-zinc-300">
                     Índice VARI
                   </div>
-                  {canEdit && (
-                    <>
-                  <button
-                    onClick={props.onAutoZones}
-                    disabled={props.autoBusy}
-                    className="mt-2 w-full rounded-md bg-sky-600 py-1.5 text-xs font-medium text-white disabled:opacity-50"
-                  >
-                    Generar zonas VARI
-                  </button>
-                  <p className="mt-1 text-[11px] text-zinc-500">
-                    4 clases (suelo / débil / media / vigorosa). Si hay lote, recorta el análisis.
-                  </p>
-                  <button
-                    onClick={props.onDetectLote}
-                    disabled={props.autoBusy}
-                    className="mt-2 w-full rounded-md border border-ink-500 py-1.5 text-xs disabled:opacity-50"
-                  >
-                    Detectar lote
-                  </button>
-                  <div className="mt-3 text-[11px] uppercase text-zinc-500">Lecturas</div>
-                  <div className="mt-1 grid grid-cols-1 gap-1">
-                    {(
-                      [
-                        ["barbecho", "Malezas en barbecho"],
-                        ["pastizal", "Malezas en pastizal"],
-                        ["papa", "Papa: emergencia y lomos"],
-                      ] as const
-                    ).map(([id, label]) => (
-                      <button
-                        key={id}
-                        onClick={() => props.onReading?.(id)}
-                        disabled={props.autoBusy}
-                        className="rounded-md border border-ink-600 py-1.5 text-left px-2 text-[11px] text-zinc-300 hover:border-zinc-400 disabled:opacity-50"
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="mt-1 text-[11px] text-zinc-500">
-                    Lectura del VARI, en hectáreas. No separa maleza de papa: hace falta infrarrojo.
-                  </p>
-                    </>
-                  )}
                 </div>
                 <div>
                   <div className="mb-2 text-[11px] uppercase text-zinc-500">Paleta</div>

@@ -15,8 +15,14 @@ from pyproj import Transformer
 from app.services.zonal import area_from_geojson, as_geometry
 
 SOIL_MAX = 0.02
+NDVI_SOIL = 0.2
 MIN_AREA_M2 = 80.0
 MAX_DIM = 800
+
+INDEX_KINDS = ("vari", "tgi", "ndvi", "ndre")
+INDEX_LABELS = {"vari": "VARI", "tgi": "TGI", "ndvi": "NDVI", "ndre": "NDRE"}
+# None: el corte de suelo sale del lote (cuartil bajo). No se usa la tabla de NDVI.
+SOIL_FIXED = {"vari": SOIL_MAX, "tgi": None, "ndvi": NDVI_SOIL, "ndre": None}
 
 VARI_CLASSES = (
     ("suelo", "Suelo", "#c4a574"),
@@ -66,18 +72,44 @@ def clip_mask(src, data, transform, clip: dict | None) -> np.ndarray:
     return valid
 
 
-def vari_breaks(values: np.ndarray) -> list[float]:
+def _soil_cut(finite: np.ndarray, kind: str) -> float:
+    fixed = SOIL_FIXED[kind]
+    if fixed is not None:
+        return float(fixed)
+    return float(np.quantile(finite, 0.25))
+
+
+def index_breaks(values: np.ndarray, kind: str = "vari") -> list[float]:
+    if kind not in INDEX_KINDS:
+        raise ValueError(f"Índice no soportado: {kind}")
     finite = values[np.isfinite(values)]
+    fixed = SOIL_FIXED[kind]
     if finite.size == 0:
-        return [-1.0, SOIL_MAX, 0.08, 0.16, 1.0]
+        soil = 0.0 if fixed is None else fixed
+        return [-1.0, soil, soil + 0.05, soil + 0.1, 1.0]
     lo = float(np.min(finite))
     hi = float(np.max(finite))
-    veg = finite[finite >= SOIL_MAX]
-    if veg.size >= 30:
+    if hi <= lo:
+        hi = lo + 1e-3
+    soil = min(max(_soil_cut(finite, kind), lo), hi)
+    if soil >= hi:
+        soil = lo + (hi - lo) * 0.25
+    veg = finite[finite >= soil]
+    if veg.size >= 30 and float(np.max(veg)) > soil:
         t1, t2 = np.quantile(veg, [1 / 3, 2 / 3])
-        return [lo, SOIL_MAX, float(t1), float(t2), hi]
+        t1 = float(min(max(float(t1), soil), hi))
+        t2 = float(min(max(float(t2), t1), hi))
+        if t2 <= t1:
+            t2 = min(hi, t1 + (hi - t1) * 0.5)
+        return [lo, soil, t1, t2, hi]
+    if fixed is not None:
+        return [lo, soil, soil, soil, hi]
     q1, q2, q3 = np.quantile(finite, [0.25, 0.5, 0.75])
     return [lo, float(q1), float(q2), float(q3), hi]
+
+
+def vari_breaks(values: np.ndarray) -> list[float]:
+    return index_breaks(values, "vari")
 
 
 def classify(data: np.ndarray, valid: np.ndarray, breaks: list[float]) -> np.ndarray:
@@ -125,6 +157,7 @@ def _zones_from_classes(
     classes: tuple[tuple[str, str, str], ...] | tuple[tuple[str, str, str], ...],
     breaks: list[float],
     description_prefix: str = "",
+    index_label: str = "VARI",
 ) -> list[dict]:
     classed = classify(data, valid, breaks)
     px = abs(tfm.a)
@@ -156,7 +189,7 @@ def _zones_from_classes(
                 "role": "vari_class",
                 "class_key": key,
                 "color": color,
-                "description": f"{prefix}VARI {lo:.3f} – {hi:.3f}",
+                "description": f"{prefix}{index_label} {lo:.3f} – {hi:.3f}",
                 "geojson": wgs,
                 "area_m2": area_m2,
                 "area_ha": area_ha,
@@ -167,15 +200,23 @@ def _zones_from_classes(
     return created
 
 
-def auto_vari_zones(vari_path: str | Path, clip: dict | None = None) -> list[dict]:
-    path = Path(vari_path)
+def auto_index_zones(path: str | Path, kind: str = "vari", clip: dict | None = None) -> list[dict]:
+    if kind not in INDEX_KINDS:
+        raise ValueError(f"Índice no soportado: {kind}")
+    label = INDEX_LABELS[kind]
     with rasterio.open(path) as src:
         data, tfm, _, _ = _read_sample(src)
         valid = clip_mask(src, data, tfm, clip)
         if not np.any(valid):
-            raise ValueError("No hay píxeles VARI dentro del lote")
-        breaks = vari_breaks(data[valid])
-        return _zones_from_classes(src, data, valid, tfm, VARI_CLASSES, breaks)
+            raise ValueError(f"No hay píxeles {label} dentro del lote")
+        breaks = index_breaks(data[valid], kind)
+        return _zones_from_classes(
+            src, data, valid, tfm, VARI_CLASSES, breaks, index_label=label
+        )
+
+
+def auto_vari_zones(vari_path: str | Path, clip: dict | None = None) -> list[dict]:
+    return auto_index_zones(vari_path, "vari", clip)
 
 
 def _reading_breaks(key: str, values: np.ndarray) -> list[float]:
@@ -217,12 +258,16 @@ def reading_zones(vari_path: str | Path, key: str, clip: dict | None = None) -> 
         )
 
 
-def auto_boundary(vari_path: str | Path) -> dict:
-    path = Path(vari_path)
-    with rasterio.open(path) as src:
+def auto_boundary(raster_path: str | Path, kind: str = "vari") -> dict:
+    if kind not in INDEX_KINDS:
+        raise ValueError(f"Índice no soportado: {kind}")
+    label = INDEX_LABELS[kind]
+    with rasterio.open(raster_path) as src:
         data, tfm, _, _ = _read_sample(src)
         valid = clip_mask(src, data, tfm, None)
-        veg = valid & np.isfinite(data) & (data >= SOIL_MAX)
+        finite = data[valid]
+        soil = _soil_cut(finite, kind) if finite.size else (SOIL_FIXED[kind] or 0.0)
+        veg = valid & np.isfinite(data) & (data >= soil)
         if not np.any(veg):
             raise ValueError("No hay vegetación para delimitar el lote")
         mask = veg.astype(np.uint8)
@@ -254,7 +299,7 @@ def auto_boundary(vari_path: str | Path) -> dict:
             "role": "boundary",
             "class_key": "auto",
             "color": "#ffffff",
-            "description": "Límite por vegetación VARI",
+            "description": f"Límite por vegetación {label}",
             "geojson": wgs,
             "area_m2": area_m2,
             "area_ha": area_ha,
