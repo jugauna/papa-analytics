@@ -5,9 +5,10 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_project, require_editor
-from app.core.db import get_db
+from app.core.db import SessionLocal, get_db
 from app.models import Layer, User, Zone
-from app.schemas import ZoneCreate, ZoneOut, ZoneStatsOut, ZoneUpdate
+from app.schemas import TaskStartOut, ZoneCreate, ZoneOut, ZoneStatsOut, ZoneUpdate
+from app.services.background import start_task
 from app.services.zonal import area_from_geojson, as_geometry, dumps, feature_collection, parse_uploaded_geometry, stats_for_zone
 from app.services.zoning import INDEX_KINDS, INDEX_LABELS, READINGS, auto_boundary, auto_index_zones, reading_zones
 
@@ -123,7 +124,32 @@ def _index_layer(project, kind: str) -> Layer:
     return layer
 
 
-@router.post("/{project_id}/zones/auto-vari", response_model=list[ZoneOut])
+def _zones_payload(zones: list[Zone]) -> list[dict]:
+    return [_zone_out(zone).model_dump(mode="json") for zone in zones]
+
+
+def _compute_index_zones(project_id: str, kind: str) -> list[dict]:
+    db = SessionLocal()
+    try:
+        project = get_project(db, project_id)
+        layer = _index_layer(project, kind)
+        boundary = (
+            db.query(Zone)
+            .filter(Zone.project_id == project.id, Zone.role == "boundary")
+            .one_or_none()
+        )
+        clip = json.loads(boundary.geojson) if boundary else None
+        try:
+            rows = auto_index_zones(layer.cog_path, kind, clip)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        created = _store_rows(db, project.id, rows, "vari_class")
+        return _zones_payload(created)
+    finally:
+        db.close()
+
+
+@router.post("/{project_id}/zones/auto-vari", response_model=TaskStartOut)
 def generate_vari_zones(
     project_id: str,
     kind: str = Query("vari"),
@@ -131,37 +157,11 @@ def generate_vari_zones(
     _: User = Depends(require_editor),
 ):
     project = get_project(db, project_id)
-    layer = _index_layer(project, kind)
-    boundary = (
-        db.query(Zone)
-        .filter(Zone.project_id == project.id, Zone.role == "boundary")
-        .one_or_none()
-    )
-    clip = json.loads(boundary.geojson) if boundary else None
-    try:
-        rows = auto_index_zones(layer.cog_path, kind, clip)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    db.query(Zone).filter(Zone.project_id == project.id, Zone.role == "vari_class").delete()
-    created = []
-    for row in rows:
-        zone = Zone(
-            project_id=project.id,
-            name=row["name"],
-            role="vari_class",
-            class_key=row["class_key"],
-            color=row["color"],
-            description=row["description"],
-            geojson=dumps(row["geojson"]),
-            area_m2=row["area_m2"],
-            area_ha=row["area_ha"],
-        )
-        db.add(zone)
-        created.append(zone)
-    db.commit()
-    for zone in created:
-        db.refresh(zone)
-    return [_zone_out(z) for z in created]
+    _index_layer(project, kind)
+    project_id = project.id
+    index_kind = kind
+    task = start_task(project_id, lambda: _compute_index_zones(project_id, index_kind))
+    return TaskStartOut(id=task.id, status=task.status)
 
 
 def _store_rows(db: Session, project_id: str, rows: list[dict], replace_role: str) -> list[Zone]:

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import get_current_user, get_project, require_editor
 from app.core.config import settings
-from app.core.db import get_db
+from app.core.db import SessionLocal, get_db
 from app.models import Layer, Project, User, Zone
 from app.schemas import (
     HistogramOut,
@@ -19,6 +19,8 @@ from app.schemas import (
     ProjectOut,
     ProjectUpdate,
     ReportRequest,
+    TaskOut,
+    TaskStartOut,
     WeatherOut,
 )
 from app.services.cog import project_dir, to_cog
@@ -35,6 +37,7 @@ from app.services.layers import (
 from app.services.pdf import _decode_image, _fetch_preview, _weather_line, build_layer_pages, build_report
 from app.services.sample_raster import write_sample_field
 from app.services.weather import normalize_sky
+from app.services.background import get_task, start_task
 from app.services.zonal import stats_for_zone
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
@@ -217,35 +220,63 @@ def create_sample(
     return _detail(project, _titiler_public(titiler))
 
 
-@router.post("/{project_id}/indices", response_model=list[LayerOut])
+def _compute_indices(project_id: str, kinds: list[str]) -> list[dict]:
+    db = SessionLocal()
+    try:
+        project = get_project(db, project_id)
+        rgb = next((layer for layer in project.layers if layer.kind == "orthomosaic"), None)
+        ms = next((layer for layer in project.layers if layer.kind == "multispectral"), None)
+        folder = project_dir(settings.data_dir, project.id)
+        created: list[Layer] = []
+        for kind in kinds:
+            if kind in {"ndvi", "ndre"}:
+                if not ms:
+                    raise HTTPException(status_code=400, detail="Hace falta el ortomosaico multiespectral")
+                source = ms.cog_path
+            elif kind in {"vari", "tgi"}:
+                if not rgb:
+                    raise HTTPException(status_code=400, detail="Importá un ortomosaico RGB primero")
+                source = rgb.cog_path
+            else:
+                raise HTTPException(status_code=400, detail=f"Índice no soportado: {kind}")
+            cog_path = compute_index(source, folder / KIND_FILES[kind], kind)
+            created.append(upsert_layer(db, project.id, kind, cog_path, KIND_FILES[kind]))
+        db.commit()
+        for layer in created:
+            db.refresh(layer)
+        return [layer_out(layer).model_dump(mode="json") for layer in created]
+    finally:
+        db.close()
+
+
+@router.post("/{project_id}/indices", response_model=TaskStartOut)
 def generate_indices(
     project_id: str,
     payload: IndexRequest,
-    titiler: str | None = Query(default=None),
     db: Session = Depends(get_db),
     _: User = Depends(require_editor),
 ):
     project = get_project(db, project_id)
     rgb = next((layer for layer in project.layers if layer.kind == "orthomosaic"), None)
     ms = next((layer for layer in project.layers if layer.kind == "multispectral"), None)
-    folder = project_dir(settings.data_dir, project.id)
-    created: list[Layer] = []
     wanted = [k.lower() for k in payload.indices] or ["vari"]
     for kind in wanted:
-        if kind in {"ndvi", "ndre"}:
-            if not ms:
-                raise HTTPException(status_code=400, detail="Hace falta el ortomosaico multiespectral")
-            source = ms.cog_path
-        elif kind in {"vari", "tgi"}:
-            if not rgb:
-                raise HTTPException(status_code=400, detail="Importá un ortomosaico RGB primero")
-            source = rgb.cog_path
-        else:
+        if kind in {"ndvi", "ndre"} and not ms:
+            raise HTTPException(status_code=400, detail="Hace falta el ortomosaico multiespectral")
+        if kind in {"vari", "tgi"} and not rgb:
+            raise HTTPException(status_code=400, detail="Importá un ortomosaico RGB primero")
+        if kind not in {"vari", "tgi", "ndvi", "ndre"}:
             raise HTTPException(status_code=400, detail=f"Índice no soportado: {kind}")
-        cog_path = compute_index(source, folder / KIND_FILES[kind], kind)
-        created.append(upsert_layer(db, project.id, kind, cog_path, KIND_FILES[kind]))
-    db.commit()
-    return [layer_out(layer, _titiler_public(titiler)) for layer in created]
+    kinds = list(wanted)
+    project_id = project.id
+    task = start_task(project_id, lambda: _compute_indices(project_id, kinds))
+    return TaskStartOut(id=task.id, status=task.status)
+
+
+@router.get("/{project_id}/tasks/{task_id}", response_model=TaskOut)
+def project_task(project_id: str, task_id: str):
+    task = get_task(project_id, task_id)
+    return TaskOut(id=task.id, status=task.status, message=task.message, result=task.result)
 
 
 @router.get("/{project_id}/layers/{kind}/histogram", response_model=HistogramOut)

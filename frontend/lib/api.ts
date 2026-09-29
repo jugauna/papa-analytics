@@ -22,6 +22,21 @@ function redirectLogin() {
   }
 }
 
+async function waitTask<T>(projectId: string, taskId: string): Promise<T> {
+  const started = Date.now();
+  for (;;) {
+    const task = await req(`/api/projects/${projectId}/tasks/${taskId}`).then(
+      parse<{ status: string; message: string; result: T }>,
+    );
+    if (task.status === "completed") return task.result;
+    if (task.status === "failed") throw new Error(task.message || "Falló el cálculo");
+    if (Date.now() - started > 20 * 60 * 1000) {
+      throw new Error("Sigue calculando en el servidor. Recargá el proyecto en un momento.");
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+}
+
 async function req(input: string, init?: RequestInit): Promise<Response> {
   return fetch(input, { credentials: "include", ...init });
 }
@@ -198,12 +213,14 @@ export const api = {
   createSample: (projectId: string) =>
     req(`/api/projects/${projectId}/rasters/sample`, { method: "POST" }).then(parse<Project>),
 
-  generateIndices: (projectId: string, indices: string[]) =>
-    req(`/api/projects/${projectId}/indices`, {
+  generateIndices: async (projectId: string, indices: string[]) => {
+    const task = await req(`/api/projects/${projectId}/indices`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ indices }),
-    }).then(parse<Layer[]>),
+    }).then(parse<{ id: string }>);
+    return waitTask<Layer[]>(projectId, task.id);
+  },
 
   histogram: (projectId: string, kind: string, vmin?: number, vmax?: number) => {
     const q = new URLSearchParams();
@@ -237,10 +254,12 @@ export const api = {
     return res.json();
   },
 
-  autoVariZones: (projectId: string, kind = "vari") =>
-    req(`/api/projects/${projectId}/zones/auto-vari?kind=${encodeURIComponent(kind)}`, {
+  autoVariZones: async (projectId: string, kind = "vari") => {
+    const task = await req(`/api/projects/${projectId}/zones/auto-vari?kind=${encodeURIComponent(kind)}`, {
       method: "POST",
-    }).then(parse<Zone[]>),
+    }).then(parse<{ id: string }>);
+    return waitTask<Zone[]>(projectId, task.id);
+  },
 
   autoBoundary: (projectId: string, kind = "vari") =>
     req(`/api/projects/${projectId}/zones/auto-boundary?kind=${encodeURIComponent(kind)}`, {

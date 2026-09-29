@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -182,6 +183,18 @@ class HistogramOut(BaseModel):
 
 class IndexRequest(BaseModel):
     indices: list[str] = Field(default_factory=lambda: ["vari"])
+
+
+class TaskStartOut(BaseModel):
+    id: str
+    status: str
+
+
+class TaskOut(BaseModel):
+    id: str
+    status: str
+    message: str = ""
+    result: Any = None
 
 
 class OdmStatusOut(BaseModel):
