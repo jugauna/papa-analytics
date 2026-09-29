@@ -106,6 +106,10 @@ Parar solo el motor de fotos:
 docker compose --profile odm stop nodeodm
 ```
 
+## Casos y pruebas
+
+Los flujos vigentes están en `docs/casos-de-uso/` y `docs/casos-de-prueba/`. Cada cambio de comportamiento se anota ahí (`docs/REGISTRO.md`). Tests automáticos: `tests/`.
+
 ## Fuera de este corte
 
 PWA/MBTiles de campo y zonificación automática de papa (emergencia, lomos).
