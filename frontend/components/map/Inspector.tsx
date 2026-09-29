@@ -18,6 +18,74 @@ const ZONE_HELP: Record<string, string> = {
   ndre: "El suelo es el cuarto más bajo de este lote. El resto se parte en tercios. El NDRE no usa la tabla de NDVI.",
 };
 
+function ReferenceTable({ rows }: { rows: Array<[string, string]> }) {
+  return (
+    <table className="w-full text-left">
+      <tbody>
+        {rows.map(([range, meaning]) => (
+          <tr key={range} className="align-top">
+            <td className="whitespace-nowrap pr-2 text-zinc-300">{range}</td>
+            <td>{meaning}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function IndexReferences({ layers }: { layers: { kind: string }[] }) {
+  const has = (kind: string) => layers.some((layer) => layer.kind === kind);
+  if (!has("vari") && !has("ndvi") && !has("ndre")) return null;
+  return (
+    <div className="space-y-4 border-t border-ink-700 pt-3 text-[11px] leading-relaxed text-zinc-400">
+      {has("vari") && (
+        <div className="space-y-2">
+          <div className="text-xs font-medium uppercase tracking-wide text-zinc-300">
+            Referencia VARI, no es una regla
+          </div>
+          <ReferenceTable
+            rows={[
+              ["Suelo", "Por debajo de 0,02"],
+              ["Débil", "Tercio bajo de la vegetación de este lote"],
+              ["Media", "Tercio medio de este lote"],
+              ["Vigorosa", "Tercio alto de este lote"],
+              ["Barbecho", "Suelo y maleza"],
+              ["Pastizal", "Suelo, cubierta rala y cubierta densa"],
+              ["Papa", "Suelo, emergencia y lomos"],
+            ]}
+          />
+          <p>Los tercios cambian con el lote. El VARI no usa la tabla de NDVI y no separa maleza de papa.</p>
+        </div>
+      )}
+      {(has("ndvi") || has("ndre")) && (
+        <div className="space-y-2">
+          <div className="text-xs font-medium uppercase tracking-wide text-zinc-300">
+            Referencia NDVI, no es una regla
+          </div>
+          {has("ndvi") && (
+            <ReferenceTable
+              rows={[
+                ["−1 a 0", "Agua, nubes, sombras fuertes"],
+                ["0 a 0,15", "Suelo desnudo, caminos, rastrojo"],
+                ["0,15 a 0,3", "Vegetación rala o recién emergida"],
+                ["0,3 a 0,5", "Vegetación moderada o con estrés"],
+                ["0,5 a 0,7", "Cultivo en buen estado, sin cerrar"],
+                ["0,7 a 0,9", "Cultivo denso y sano"],
+              ]}
+            />
+          )}
+          <p>
+            En emergencia un lote bueno da 0,2–0,4. Con el surco cerrado, 0,8–0,9. Al final del ciclo el NDVI baja
+            porque la planta se seca. Un 0,4 es excelente en emergencia y malo a mitad del ciclo. Menos de 0,2 suele
+            ser suelo.
+          </p>
+          {has("ndre") && <p>El NDRE no usa esta tabla. En cultivo sano suele estar entre 0,2 y 0,6.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const COLORMAPS = [
   { id: "rdylgn", label: "Rojo-verde" },
   { id: "spectral", label: "Espectral" },
@@ -287,41 +355,6 @@ export function Inspector(props: {
                 Prendé VARI, TGI, NDVI o NDRE en Capas para ver paleta e histograma.
               </p>
             )}
-            {(props.layers.some((layer) => layer.kind === "ndvi") ||
-              props.layers.some((layer) => layer.kind === "ndre")) && (
-              <div className="space-y-2 text-[11px] leading-relaxed text-zinc-400">
-                <div className="text-xs font-medium uppercase tracking-wide text-zinc-300">
-                  Referencia, no es una regla
-                </div>
-                {props.layers.some((layer) => layer.kind === "ndvi") && (
-                  <table className="w-full text-left">
-                    <tbody>
-                      {[
-                        ["−1 a 0", "Agua, nubes, sombras fuertes"],
-                        ["0 a 0,15", "Suelo desnudo, caminos, rastrojo"],
-                        ["0,15 a 0,3", "Vegetación rala o recién emergida"],
-                        ["0,3 a 0,5", "Vegetación moderada o con estrés"],
-                        ["0,5 a 0,7", "Cultivo en buen estado, sin cerrar"],
-                        ["0,7 a 0,9", "Cultivo denso y sano"],
-                      ].map(([range, meaning]) => (
-                        <tr key={range} className="align-top">
-                          <td className="whitespace-nowrap pr-2 text-zinc-300">{range}</td>
-                          <td>{meaning}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-                <p>
-                  En emergencia un lote bueno da 0,2–0,4. Con el surco cerrado, 0,8–0,9. Al final del ciclo el NDVI
-                  baja porque la planta se seca. Un 0,4 es excelente en emergencia y malo a mitad del ciclo. Menos de
-                  0,2 suele ser suelo.
-                </p>
-                {props.layers.some((layer) => layer.kind === "ndre") && (
-                  <p>El NDRE no usa esta tabla. En cultivo sano suele estar entre 0,2 y 0,6.</p>
-                )}
-              </div>
-            )}
           </div>
         )}
 
@@ -463,6 +496,7 @@ export function Inspector(props: {
                 Dibujá el lote (Área + Guardar lote) o importá GeoJSON/KML. Después generá zonas del índice prendido.
               </p>
             )}
+            <IndexReferences layers={props.layers} />
           </div>
         )}
 
