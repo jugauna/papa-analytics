@@ -6,6 +6,10 @@ const nextConfig = {
   output: "standalone",
   reactStrictMode: false,
   poweredByHeader: false,
+  // El cálculo de VARI/TGI sobre un ortomosaico grande pasa de los 30 s del proxy.
+  experimental: {
+    proxyTimeout: 600_000,
+  },
   async rewrites() {
     return [
       { source: "/api/:path*", destination: `${backend}/api/:path*` },

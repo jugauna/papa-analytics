@@ -30,17 +30,21 @@ async function parse<T>(res: Response, authRedirect = true): Promise<T> {
   if (res.status === 401 && authRedirect) {
     redirectLogin();
   }
+  const raw = await res.text();
   if (!res.ok) {
-    let detail = res.statusText;
-    try {
-      const body = await res.json();
-      detail = body.detail || JSON.stringify(body);
-    } catch {
-      detail = await res.text();
+    let detail = res.statusText || `Error ${res.status}`;
+    if (raw) {
+      try {
+        const body = JSON.parse(raw);
+        const value = body?.detail ?? body;
+        detail = typeof value === "string" ? value : JSON.stringify(value);
+      } catch {
+        detail = raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300) || detail;
+      }
     }
-    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    throw new Error(detail);
   }
-  return res.json();
+  return raw ? (JSON.parse(raw) as T) : (undefined as T);
 }
 
 export const api = {
