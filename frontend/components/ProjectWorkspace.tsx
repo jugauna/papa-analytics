@@ -46,6 +46,8 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     dsm: false,
     vari: false,
     tgi: false,
+    ndvi: false,
+    ndre: false,
   });
   const [draftGeom, setDraftGeom] = useState<GeoJSON.Polygon | null>(null);
   const [draftName, setDraftName] = useState("ÁREA");
@@ -63,6 +65,8 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [showFlight, setShowFlight] = useState(false);
   const [wantVari, setWantVari] = useState(true);
   const [wantTgi, setWantTgi] = useState(false);
+  const [wantNdvi, setWantNdvi] = useState(false);
+  const [wantNdre, setWantNdre] = useState(false);
   const [odm, setOdm] = useState<OdmStatus | null>(null);
   const [incoming, setIncoming] = useState<IncomingFolder[]>([]);
   const [preset, setPreset] = useState("rapido");
@@ -260,9 +264,14 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   }
 
   async function generateIndex() {
-    const indices = [...(wantVari ? ["vari"] : []), ...(wantTgi ? ["tgi"] : [])];
+    const indices = [
+      ...(wantVari ? ["vari" as const] : []),
+      ...(wantTgi ? ["tgi" as const] : []),
+      ...(wantNdvi ? ["ndvi" as const] : []),
+      ...(wantNdre ? ["ndre" as const] : []),
+    ];
     if (!indices.length) return;
-    const labels: Record<string, string> = { vari: "VARI", tgi: "TGI" };
+    const labels: Record<string, string> = { vari: "VARI", tgi: "TGI", ndvi: "NDVI", ndre: "NDRE" };
     setIndexStartedAt(Date.now());
     setClock(Date.now());
     try {
@@ -272,7 +281,11 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
         await api.generateIndices(projectId, [kind]);
       }
       await load();
-      setVisible((v) => ({ ...v, vari: wantVari, tgi: wantTgi && !wantVari }));
+      setVisible((v) => {
+        const next = { ...v, vari: false, tgi: false, ndvi: false, ndre: false };
+        next[indices[indices.length - 1]] = true;
+        return next;
+      });
       setShowIndex(false);
       setTab("visual");
     } catch (err) {
@@ -574,6 +587,10 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
           setWantVari={setWantVari}
           wantTgi={wantTgi}
           setWantTgi={setWantTgi}
+          wantNdvi={wantNdvi}
+          setWantNdvi={setWantNdvi}
+          wantNdre={wantNdre}
+          setWantNdre={setWantNdre}
           onGenerate={generateIndex}
           busy={Boolean(busy)}
           onUpload={upload}

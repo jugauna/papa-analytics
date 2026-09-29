@@ -259,6 +259,41 @@ export function Inspector(props: {
                 Generá VARI desde el panel izquierdo para ver paleta e histograma.
               </p>
             )}
+            {(props.layers.some((layer) => layer.kind === "ndvi") ||
+              props.layers.some((layer) => layer.kind === "ndre")) && (
+              <div className="space-y-2 text-[11px] leading-relaxed text-zinc-400">
+                <div className="text-xs font-medium uppercase tracking-wide text-zinc-300">
+                  Referencia, no es una regla
+                </div>
+                {props.layers.some((layer) => layer.kind === "ndvi") && (
+                  <table className="w-full text-left">
+                    <tbody>
+                      {[
+                        ["−1 a 0", "Agua, nubes, sombras fuertes"],
+                        ["0 a 0,15", "Suelo desnudo, caminos, rastrojo"],
+                        ["0,15 a 0,3", "Vegetación rala o recién emergida"],
+                        ["0,3 a 0,5", "Vegetación moderada o con estrés"],
+                        ["0,5 a 0,7", "Cultivo en buen estado, sin cerrar"],
+                        ["0,7 a 0,9", "Cultivo denso y sano"],
+                      ].map(([range, meaning]) => (
+                        <tr key={range} className="align-top">
+                          <td className="whitespace-nowrap pr-2 text-zinc-300">{range}</td>
+                          <td>{meaning}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                <p>
+                  En emergencia un lote bueno da 0,2–0,4. Con el surco cerrado, 0,8–0,9. Al final del ciclo el NDVI
+                  baja porque la planta se seca. Un 0,4 es excelente en emergencia y malo a mitad del ciclo. Menos de
+                  0,2 suele ser suelo.
+                </p>
+                {props.layers.some((layer) => layer.kind === "ndre") && (
+                  <p>El NDRE no usa esta tabla. En cultivo sano suele estar entre 0,2 y 0,6.</p>
+                )}
+              </div>
+            )}
           </div>
         )}
 

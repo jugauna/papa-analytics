@@ -25,7 +25,7 @@ export type LoginEventPage = {
   pages: number;
 };
 
-export type LayerKind = "orthomosaic" | "multispectral" | "dsm" | "vari" | "tgi";
+export type LayerKind = "orthomosaic" | "multispectral" | "dsm" | "vari" | "tgi" | "ndvi" | "ndre";
 
 export type Layer = {
   id: string;

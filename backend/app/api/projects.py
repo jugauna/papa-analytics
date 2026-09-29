@@ -227,15 +227,22 @@ def generate_indices(
 ):
     project = get_project(db, project_id)
     rgb = next((layer for layer in project.layers if layer.kind == "orthomosaic"), None)
-    if not rgb:
-        raise HTTPException(status_code=400, detail="Importá un ortomosaico RGB primero")
+    ms = next((layer for layer in project.layers if layer.kind == "multispectral"), None)
     folder = project_dir(settings.data_dir, project.id)
     created: list[Layer] = []
     wanted = [k.lower() for k in payload.indices] or ["vari"]
     for kind in wanted:
-        if kind not in {"vari", "tgi"}:
+        if kind in {"ndvi", "ndre"}:
+            if not ms:
+                raise HTTPException(status_code=400, detail="Hace falta el ortomosaico multiespectral")
+            source = ms.cog_path
+        elif kind in {"vari", "tgi"}:
+            if not rgb:
+                raise HTTPException(status_code=400, detail="Importá un ortomosaico RGB primero")
+            source = rgb.cog_path
+        else:
             raise HTTPException(status_code=400, detail=f"Índice no soportado: {kind}")
-        cog_path = compute_index(rgb.cog_path, folder / KIND_FILES[kind], kind)
+        cog_path = compute_index(source, folder / KIND_FILES[kind], kind)
         created.append(upsert_layer(db, project.id, kind, cog_path, KIND_FILES[kind]))
     db.commit()
     return [layer_out(layer, _titiler_public(titiler)) for layer in created]

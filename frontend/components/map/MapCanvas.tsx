@@ -524,7 +524,7 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
         map.once("idle", apply);
         return;
       }
-      const kinds = ["orthomosaic", "multispectral", "dsm", "vari", "tgi"] as const;
+      const kinds = ["orthomosaic", "multispectral", "dsm", "vari", "tgi", "ndvi", "ndre"] as const;
       for (const kind of kinds) {
         const layer = layers.find((item) => item.kind === kind);
         const sourceId = `raster-${kind}`;
@@ -545,7 +545,12 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
             id: layerId,
             type: "raster",
             source: sourceId,
-            paint: { "raster-opacity": kind === "orthomosaic" && visible.vari ? 0.55 : opacity },
+            paint: {
+              "raster-opacity":
+                kind === "orthomosaic" && (visible.vari || visible.tgi || visible.ndvi || visible.ndre)
+                  ? 0.55
+                  : opacity,
+            },
           },
           "zones-fill",
         );

@@ -10,6 +10,8 @@ const LABELS: Record<string, string> = {
   dsm: "Modelo de superficie",
   vari: "VARI",
   tgi: "TGI",
+  ndvi: "NDVI",
+  ndre: "NDRE",
 };
 
 export function LayerPanel({
@@ -22,6 +24,10 @@ export function LayerPanel({
   setWantVari,
   wantTgi,
   setWantTgi,
+  wantNdvi,
+  setWantNdvi,
+  wantNdre,
+  setWantNdre,
   onGenerate,
   busy,
   onUpload,
@@ -53,6 +59,10 @@ export function LayerPanel({
   setWantVari: (v: boolean) => void;
   wantTgi: boolean;
   setWantTgi: (v: boolean) => void;
+  wantNdvi: boolean;
+  setWantNdvi: (v: boolean) => void;
+  wantNdre: boolean;
+  setWantNdre: (v: boolean) => void;
   onGenerate: () => void;
   busy: boolean;
   onUpload: (file: File, kind: "orthomosaic" | "dsm") => void;
@@ -242,14 +252,33 @@ export function LayerPanel({
               <input type="checkbox" checked={wantTgi} onChange={(e) => setWantTgi(e.target.checked)} />
               TGI
             </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={wantNdvi}
+                disabled={!layers.some((layer) => layer.kind === "multispectral")}
+                onChange={(e) => setWantNdvi(e.target.checked)}
+              />
+              NDVI
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={wantNdre}
+                disabled={!layers.some((layer) => layer.kind === "multispectral")}
+                onChange={(e) => setWantNdre(e.target.checked)}
+              />
+              NDRE
+            </label>
           </div>
           <p className="text-[11px] leading-relaxed text-zinc-500">
-            VARI = (G − R) / (G + R − B). Se calcula en este equipo y se sirve como teselas.
+            VARI y TGI salen del RGB. NDVI = (NIR − R) / (NIR + R) y NDRE = (NIR − RE) / (NIR + RE) salen del
+            multiespectral. Sin esa capa, NDVI y NDRE quedan apagados.
           </p>
         </div>
         <div className="mt-auto p-3">
           <button
-            disabled={busy || (!wantVari && !wantTgi)}
+            disabled={busy || (!wantVari && !wantTgi && !wantNdvi && !wantNdre)}
             onClick={onGenerate}
             className="w-full rounded-md bg-sky-600 py-2 text-sm font-medium disabled:opacity-40"
           >
@@ -288,7 +317,7 @@ export function LayerPanel({
               className="h-2.5 w-2.5 rounded-sm"
               style={{
                 background:
-                  layer.kind === "vari" || layer.kind === "tgi"
+                  layer.kind === "vari" || layer.kind === "tgi" || layer.kind === "ndvi" || layer.kind === "ndre"
                     ? "linear-gradient(90deg,#ef4444,#eab308,#22c55e)"
                     : layer.kind === "dsm"
                       ? "#22d3ee"

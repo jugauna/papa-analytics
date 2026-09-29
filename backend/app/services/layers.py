@@ -20,12 +20,14 @@ KIND_FILES = {
     "dsm": "dsm_cog.tif",
     "vari": "vari_cog.tif",
     "tgi": "tgi_cog.tif",
+    "ndvi": "ndvi_cog.tif",
+    "ndre": "ndre_cog.tif",
     "multispectral": "multispectral_cog.tif",
 }
 
 
 def extra_qs(layer: Layer) -> str:
-    if layer.kind in {"vari", "tgi"}:
+    if layer.kind in {"vari", "tgi", "ndvi", "ndre"}:
         lo, hi = layer.value_min, layer.value_max
         if lo == hi:
             hi = lo + 0.1

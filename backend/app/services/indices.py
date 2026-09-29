@@ -37,6 +37,44 @@ def _vari(r: np.ndarray, g: np.ndarray, b: np.ndarray, mask: np.ndarray) -> np.n
     return np.clip(out, -1.0, 1.0)
 
 
+_MS_FALLBACK = {"G": 1, "R": 2, "RE": 3, "NIR": 4}
+_MS_PAIR = {"ndvi": ("NIR", "R"), "ndre": ("NIR", "RE")}
+
+
+def _band_number(src: rasterio.io.DatasetReader, name: str) -> int:
+    wanted = name.upper()
+    for index, desc in enumerate(src.descriptions, start=1):
+        if (desc or "").strip().upper() == wanted:
+            return index
+    index = _MS_FALLBACK[wanted]
+    if src.count < index:
+        raise ValueError(f"Falta la banda {wanted} en el multiespectral")
+    return index
+
+
+def _read_pair(src: rasterio.io.DatasetReader, window: Window, high: str, low: str):
+    bands = []
+    mask = None
+    for name in (high, low):
+        index = _band_number(src, name)
+        data = src.read(index, window=window).astype(np.float32)
+        valid = np.isfinite(data)
+        nodata = src.nodatavals[index - 1]
+        if nodata is not None:
+            valid &= data != nodata
+        mask = valid if mask is None else mask & valid
+        bands.append(data)
+    return bands[0], bands[1], mask
+
+
+def _ratio(high: np.ndarray, low: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    out = np.full(high.shape, np.nan, dtype=np.float32)
+    denom = high + low
+    valid = mask & (np.abs(denom) > EPS)
+    out[valid] = (high[valid] - low[valid]) / denom[valid]
+    return np.clip(out, -1.0, 1.0)
+
+
 def _tgi(r: np.ndarray, g: np.ndarray, b: np.ndarray, mask: np.ndarray) -> np.ndarray:
     """Triangular Greenness Index (normalized-ish)."""
     out = np.full(r.shape, np.nan, dtype=np.float32)
@@ -49,7 +87,7 @@ def _tgi(r: np.ndarray, g: np.ndarray, b: np.ndarray, mask: np.ndarray) -> np.nd
 
 def compute_index(src_path: str | Path, dst_path: str | Path, kind: str = "vari") -> Path:
     kind = kind.lower()
-    if kind not in {"vari", "tgi"}:
+    if kind not in {"vari", "tgi", "ndvi", "ndre"}:
         raise ValueError(f"Índice no soportado: {kind}")
 
     src_path = Path(src_path)
@@ -68,9 +106,14 @@ def compute_index(src_path: str | Path, dst_path: str | Path, kind: str = "vari"
         )
         profile.pop("photometric", None)
         with rasterio.open(raw_path, "w", **profile) as dst:
+            pair = _MS_PAIR.get(kind)
             for _, window in src.block_windows(1):
-                r, g, b, mask = _prepare_bands(src, window)
-                data = _vari(r, g, b, mask) if kind == "vari" else _tgi(r, g, b, mask)
+                if pair:
+                    high, low, mask = _read_pair(src, window, pair[0], pair[1])
+                    data = _ratio(high, low, mask)
+                else:
+                    r, g, b, mask = _prepare_bands(src, window)
+                    data = _vari(r, g, b, mask) if kind == "vari" else _tgi(r, g, b, mask)
                 data = np.where(np.isfinite(data), data, nodata).astype(np.float32)
                 dst.write(data, 1, window=window)
 

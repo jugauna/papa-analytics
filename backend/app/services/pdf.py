@@ -141,7 +141,7 @@ def _weather_line(weather: dict | None, sky: str = "") -> str:
 def _bands(kind: str, count: int) -> str:
     if kind == "orthomosaic":
         return f"{count} (Rojo, Verde, Azul)"
-    if kind in {"vari", "tgi"}:
+    if kind in {"vari", "tgi", "ndvi", "ndre"}:
         return "1 (Index)"
     if kind == "dsm":
         return "1 (Elevación)"
@@ -283,7 +283,7 @@ class _Doc:
         c.drawString(14 * mm, self.H - 22 * mm, layer.title)
         c.setFont("Helvetica", 8)
         c.setFillColor(MUTED)
-        c.drawString(14 * mm, self.H - 28 * mm, "Índice" if layer.kind in {"vari", "tgi"} else "Ortomosaico")
+        c.drawString(14 * mm, self.H - 28 * mm, "Índice" if layer.kind in {"vari", "tgi", "ndvi", "ndre"} else "Ortomosaico")
 
         map_w, map_h = 118 * mm, 138 * mm if layer.classes else 150 * mm
         map_y = 40 * mm if layer.classes else 28 * mm
@@ -316,7 +316,7 @@ class _Doc:
                 y -= 11
             y -= 3
 
-        if layer.kind in {"vari", "tgi"}:
+        if layer.kind in {"vari", "tgi", "ndvi", "ndre"}:
             y -= 2 * mm
             c.setFillColor(INK)
             c.setFont("Helvetica-Bold", 10)
