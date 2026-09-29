@@ -133,6 +133,7 @@ class PhotogrammetryJob(Base):
     progress: Mapped[float] = mapped_column(Float, default=0)
     message: Mapped[str] = mapped_column(Text, default="")
     preset: Mapped[str] = mapped_column(String(24), default="notebook")
+    sensor: Mapped[str] = mapped_column(String(8), default="rgb")  # rgb | ms
     image_count: Mapped[int] = mapped_column(Integer, default=0)
     images_dir: Mapped[str] = mapped_column(String(500), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

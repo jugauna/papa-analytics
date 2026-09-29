@@ -64,6 +64,9 @@ def _migrate_odm_job_times() -> None:
         if "started_at" not in cols:
             conn.exec_driver_sql("ALTER TABLE odm_jobs ADD COLUMN started_at DATETIME")
             conn.exec_driver_sql("UPDATE odm_jobs SET started_at = created_at WHERE started_at IS NULL")
+        if "sensor" not in cols:
+            conn.exec_driver_sql("ALTER TABLE odm_jobs ADD COLUMN sensor VARCHAR(8) DEFAULT 'rgb'")
+            conn.exec_driver_sql("UPDATE odm_jobs SET sensor = 'rgb' WHERE sensor IS NULL OR sensor = ''")
         if "finished_at" not in cols:
             conn.exec_driver_sql("ALTER TABLE odm_jobs ADD COLUMN finished_at DATETIME")
             conn.exec_driver_sql(

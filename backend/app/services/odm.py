@@ -59,6 +59,27 @@ PRESETS: dict[str, list[dict]] = {
     ],
 }
 
+# Bandas de la Mavic 3M sin achicar: el resize rompe los TIFF de 16 bits y la metadata de irradiancia.
+MS_OPTIONS: list[dict] = [
+    {"name": "fast-orthophoto", "value": True},
+    {"name": "radiometric-calibration", "value": "camera+sun"},
+    {"name": "feature-quality", "value": "medium"},
+    {"name": "pc-quality", "value": "low"},
+    {"name": "orthophoto-resolution", "value": 10},
+    {"name": "auto-boundary", "value": True},
+    {"name": "max-concurrency", "value": 4},
+    {"name": "matcher-neighbors", "value": 24},
+    {"name": "skip-3dmodel", "value": True},
+    {"name": "skip-report", "value": True},
+    {"name": "optimize-disk-space", "value": True},
+]
+
+
+def job_options(preset: str, sensor: str) -> list[dict]:
+    if sensor == "ms":
+        return MS_OPTIONS
+    return PRESETS.get(preset, PRESETS["notebook"])
+
 
 def _client(timeout: float = 120.0) -> httpx.Client:
     return httpx.Client(base_url=settings.nodeodm_url.rstrip("/"), timeout=timeout)

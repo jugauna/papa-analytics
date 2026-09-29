@@ -12,7 +12,7 @@ from app.models import PhotogrammetryJob
 from app.services.cog import project_dir, to_cog
 from app.services.layers import KIND_FILES, upsert_layer
 from app.services.odm import (
-    PRESETS,
+    SENSOR_LABELS,
     assert_preset_applied,
     cancel_task,
     commit_task,
@@ -20,6 +20,7 @@ from app.services.odm import (
     downscale_jpegs,
     explain_failure,
     fetch_odm_rasters,
+    job_options,
     list_images,
     normalize_info,
     odm_available,
@@ -79,6 +80,31 @@ def request_cancel(job_id: str) -> None:
         db.close()
 
 
+def _ingest_multispectral(db, job: PhotogrammetryJob, folder: Path) -> None:
+    from app.services.multispectral import normalize_multispectral
+
+    raw, raw_dsm = fetch_odm_rasters(job.odm_uuid, folder / "odm_ms")
+    try:
+        _set(job, message="Ordenando bandas G, R, RE, NIR…")
+        db.commit()
+        ordered = normalize_multispectral(raw, folder / "multispectral_raw.tif")
+        _set(job, message="Convirtiendo multiespectral a COG…")
+        db.commit()
+        cog = to_cog(ordered, folder / KIND_FILES["multispectral"])
+        ordered.unlink(missing_ok=True)
+        upsert_layer(db, job.project_id, "multispectral", cog, "odm_orthophoto_ms.tif")
+    except Exception as exc:
+        _set(job, status="failed", message=f"Multiespectral listo en ODM pero falló la ingesta: {exc}"[:700])
+        db.commit()
+        return
+    finally:
+        raw.unlink(missing_ok=True)
+        if raw_dsm is not None:
+            raw_dsm.unlink(missing_ok=True)
+    _set(job, status="completed", progress=100, message="Multiespectral listo (G, R, RE, NIR)")
+    db.commit()
+
+
 def _run(job_id: str) -> None:
     db = SessionLocal()
     try:
@@ -92,13 +118,14 @@ def _run(job_id: str) -> None:
             db.commit()
             return
 
-        images = list_images(Path(job.images_dir))
+        sensor = job.sensor or "rgb"
+        images = list_images(Path(job.images_dir), sensor)
         if len(images) < 3:
             _set(job, status="failed", message="Hacen falta al menos 3 fotos con GPS")
             db.commit()
             return
 
-        options = PRESETS.get(job.preset, PRESETS["notebook"])
+        options = job_options(job.preset, sensor)
         if not job.odm_uuid:
             _set(job, status="uploading", message="Creando tarea en NodeODM…", progress=1)
             db.commit()
@@ -106,12 +133,17 @@ def _run(job_id: str) -> None:
             db.commit()
 
         if job.status in {"queued", "uploading"}:
-            if job.preset == "rapido":
+            if job.preset == "rapido" and sensor == "rgb":
                 _set(job, status="uploading", message="Redimensionando fotos a 2048 px…", image_count=len(images))
                 db.commit()
                 downscale_jpegs(images, 2048)
-                images = list_images(Path(job.images_dir))
-            _set(job, status="uploading", message=f"Subiendo {len(images)} fotos a NodeODM…", image_count=len(images))
+                images = list_images(Path(job.images_dir), sensor)
+            _set(
+                job,
+                status="uploading",
+                message=f"Subiendo {len(images)} fotos {SENSOR_LABELS[sensor]} a NodeODM…",
+                image_count=len(images),
+            )
             db.commit()
             upload_images(job.odm_uuid, images)
             commit_task(job.odm_uuid)
@@ -153,6 +185,9 @@ def _run(job_id: str) -> None:
         _set(job, status="ingesting", progress=95, message="Descargando ortomosaico (all.zip)…")
         db.commit()
         folder = project_dir(settings.data_dir, job.project_id)
+        if sensor == "ms":
+            _ingest_multispectral(db, job, folder)
+            return
         try:
             raw_rgb, raw_dsm = fetch_odm_rasters(job.odm_uuid, folder)
             _set(job, message="Convirtiendo ortomosaico a COG…")

@@ -6,6 +6,7 @@ import { formatElapsed, jobElapsedSeconds } from "@/lib/time";
 
 const LABELS: Record<string, string> = {
   orthomosaic: "Ortomosaico",
+  multispectral: "Multiespectral (falso color)",
   dsm: "Modelo de superficie",
   vari: "VARI",
   tgi: "TGI",
@@ -104,8 +105,9 @@ export function LayerPanel({
             Calidad
             <select
               value={preset}
+              disabled={sensor === "ms"}
               onChange={(e) => setPreset(e.target.value)}
-              className="mt-1 w-full rounded-md border border-ink-600 bg-ink-800 px-2 py-1.5 text-sm"
+              className="mt-1 w-full rounded-md border border-ink-600 bg-ink-800 px-2 py-1.5 text-sm disabled:opacity-40"
             >
               <option value="rapido">Rápido (sin DSM, fotos a 2048)</option>
               <option value="notebook">Notebook (con DSM, 5 cm)</option>
@@ -120,11 +122,15 @@ export function LayerPanel({
               className="mt-1 w-full rounded-md border border-ink-600 bg-ink-800 px-2 py-1.5 text-sm"
             >
               <option value="rgb">RGB (cámara común)</option>
-              <option value="ms" disabled>
-                Multiespectral (próximamente)
-              </option>
+              <option value="ms">Multiespectral (bandas G, R, RE, NIR)</option>
             </select>
           </label>
+          {sensor === "ms" && (
+            <p className="rounded-md bg-ink-800 px-2 py-1.5 text-[11px] text-zinc-400">
+              Se cosen las bandas sin achicar y con calibración por el sensor de sol. La calidad no se elige.
+              El ortomosaico RGB del proyecto no se toca.
+            </p>
+          )}
           <label className="block cursor-pointer rounded-md border border-dashed border-ink-600 px-2 py-3 text-center text-xs hover:border-zinc-400">
             {fileLabel || "JPEG del vuelo (varias) o ZIP"}
             <input
@@ -286,7 +292,9 @@ export function LayerPanel({
                     ? "linear-gradient(90deg,#ef4444,#eab308,#22c55e)"
                     : layer.kind === "dsm"
                       ? "#22d3ee"
-                      : "#a1a1aa",
+                      : layer.kind === "multispectral"
+                        ? "#dc2626"
+                        : "#a1a1aa",
               }}
             />
             {LABELS[layer.kind] || layer.kind}

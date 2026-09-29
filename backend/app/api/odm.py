@@ -76,6 +76,7 @@ def _job_out(job: PhotogrammetryJob) -> OdmJobOut:
         progress=job.progress,
         message=job.message,
         preset=job.preset,
+        sensor=job.sensor or "rgb",
         image_count=job.image_count,
         created_at=job.created_at,
         started_at=job.started_at or job.created_at,
@@ -158,12 +159,9 @@ async def create_job(
     if sensor not in SENSORS:
         raise HTTPException(status_code=400, detail="sensor debe ser rgb o ms")
     if sensor == "ms":
-        raise HTTPException(
-            status_code=400,
-            detail="El cosido de las bandas multiespectrales todavía no está disponible. Elegí RGB.",
-        )
+        preset = "multiespectral"
 
-    dest = project_dir(settings.data_dir, project.id) / "flight"
+    dest = project_dir(settings.data_dir, project.id) / ("flight_ms" if sensor == "ms" else "flight")
     dest.mkdir(parents=True, exist_ok=True)
     for child in dest.glob("*"):
         if child.is_file():
@@ -174,8 +172,11 @@ async def create_job(
             source = resolve_incoming(incoming.strip())
         except (ValueError, FileNotFoundError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        for image in list_images(source, sensor):
-            copy2(image, dest / image.name)
+        if sensor == "ms":
+            dest = source
+        else:
+            for image in list_images(source, sensor):
+                copy2(image, dest / image.name)
     else:
         if not files:
             raise HTTPException(status_code=400, detail="Subí fotos, un ZIP o elegí una carpeta en data/incoming")
@@ -210,9 +211,10 @@ async def create_job(
         project_id=project.id,
         status="queued",
         preset=preset,
+        sensor=sensor,
         image_count=len(images),
         images_dir=str(dest),
-        message=f"{len(images)} fotos listas. En cola…",
+        message=f"{len(images)} fotos {SENSOR_LABELS[sensor]} listas. En cola…",
     )
     db.add(job)
     db.commit()

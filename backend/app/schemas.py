@@ -201,6 +201,7 @@ class OdmJobOut(BaseModel):
     progress: float
     message: str
     preset: str
+    sensor: str = "rgb"
     image_count: int
     created_at: datetime
     started_at: datetime | None = None

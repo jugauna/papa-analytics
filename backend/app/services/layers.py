@@ -14,6 +14,7 @@ KIND_FILES = {
     "dsm": "dsm_cog.tif",
     "vari": "vari_cog.tif",
     "tgi": "tgi_cog.tif",
+    "multispectral": "multispectral_cog.tif",
 }
 
 
@@ -28,6 +29,12 @@ def extra_qs(layer: Layer) -> str:
         if lo == hi:
             hi = lo + 1
         return f"rescale={lo},{hi}&colormap_name=viridis"
+    if layer.kind == "multispectral":
+        lo, hi = layer.value_min, layer.value_max
+        if lo == hi:
+            hi = lo + 0.1
+        # Falso color NIR-R-G: la vegetación sana se ve roja.
+        return f"bidx=4&bidx=2&bidx=1&rescale={lo},{hi}"
     return "bidx=1&bidx=2&bidx=3"
 
 
@@ -104,6 +111,10 @@ def upsert_layer(db, project_id: str, kind: str, cog_path: Path, filename: str) 
     layer.band_count = meta["band_count"]
     layer.value_min = meta["value_min"]
     layer.value_max = meta["value_max"]
+    if kind == "multispectral":
+        from app.services.multispectral import band_percentiles
+
+        layer.value_min, layer.value_max = band_percentiles(cog_path)
     layer.gsd_cm = gsd_cm(cog_path)
     layer.file_bytes = Path(cog_path).stat().st_size if Path(cog_path).exists() else 0
     db.flush()

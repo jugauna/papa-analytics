@@ -524,7 +524,7 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
         map.once("idle", apply);
         return;
       }
-      const kinds = ["orthomosaic", "dsm", "vari", "tgi"] as const;
+      const kinds = ["orthomosaic", "multispectral", "dsm", "vari", "tgi"] as const;
       for (const kind of kinds) {
         const layer = layers.find((item) => item.kind === kind);
         const sourceId = `raster-${kind}`;

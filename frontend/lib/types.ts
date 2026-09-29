@@ -25,7 +25,7 @@ export type LoginEventPage = {
   pages: number;
 };
 
-export type LayerKind = "orthomosaic" | "dsm" | "vari" | "tgi";
+export type LayerKind = "orthomosaic" | "multispectral" | "dsm" | "vari" | "tgi";
 
 export type Layer = {
   id: string;
@@ -139,6 +139,7 @@ export type OdmJob = {
   progress: number;
   message: string;
   preset: string;
+  sensor?: Sensor;
   image_count: number;
   created_at: string;
   started_at?: string | null;

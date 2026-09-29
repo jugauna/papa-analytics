@@ -41,6 +41,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [opacity, setOpacity] = useState(1);
   const [visible, setVisible] = useState<Record<string, boolean>>({
     orthomosaic: true,
+    multispectral: false,
     dsm: false,
     vari: false,
     tgi: false,
@@ -141,7 +142,9 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
         );
         if (next.status === "completed") {
           await load();
-          setVisible((v) => ({ ...v, orthomosaic: true }));
+          setVisible((v) =>
+            next.sensor === "ms" ? { ...v, multispectral: true } : { ...v, orthomosaic: true },
+          );
           setShowFlight(true);
           setBusy("");
           setError("");
