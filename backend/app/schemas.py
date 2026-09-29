@@ -264,3 +264,4 @@ class ReportRequest(BaseModel):
     vari_max: float | None = None
     colormap: str = "rdylgn"
     weather_sky: str | None = None
+    index_kind: str = ""

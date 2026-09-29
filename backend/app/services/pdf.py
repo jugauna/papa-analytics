@@ -61,6 +61,7 @@ def _histogram_png(
     vmin: float | None = None,
     vmax: float | None = None,
     clip: dict | None = None,
+    label: str = "Índice",
 ) -> io.BytesIO | None:
     if not cog_path or not Path(cog_path).exists():
         return None
@@ -75,7 +76,7 @@ def _histogram_png(
     ax.tick_params(colors="#52525b", labelsize=7)
     for spine in ax.spines.values():
         spine.set_color("#d4d4d8")
-    ax.set_xlabel("VARI", color="#52525b", fontsize=7)
+    ax.set_xlabel(label, color="#52525b", fontsize=7)
     fig.tight_layout()
     buf = io.BytesIO()
     fig.savefig(buf, format="png")
@@ -141,11 +142,49 @@ def _weather_line(weather: dict | None, sky: str = "") -> str:
 def _bands(kind: str, count: int) -> str:
     if kind == "orthomosaic":
         return f"{count} (Rojo, Verde, Azul)"
-    if kind in {"vari", "tgi", "ndvi", "ndre"}:
-        return "1 (Index)"
+    labels = {"vari": "VARI", "tgi": "TGI", "ndvi": "NDVI", "ndre": "NDRE"}
+    if kind in labels:
+        return f"1 ({labels[kind]})"
     if kind == "dsm":
         return "1 (Elevación)"
     return str(count)
+
+
+def reference_lines(kind: str) -> list[str]:
+    if kind == "ndvi":
+        return [
+            "Referencia NDVI, no es el corte de las zonas.",
+            "-1 a 0: agua, nubes, sombras fuertes.",
+            "0 a 0,15: suelo desnudo, caminos, rastrojo.",
+            "0,15 a 0,3: vegetación rala o recién emergida.",
+            "0,3 a 0,5: vegetación moderada o con estrés.",
+            "0,5 a 0,7: cultivo en buen estado, sin cerrar.",
+            "0,7 a 0,9: cultivo denso y sano.",
+            "En emergencia un lote bueno da 0,2-0,4. Con el surco cerrado, 0,8-0,9.",
+            "Al final del ciclo el NDVI baja porque la planta se seca.",
+            "Menos de 0,2 suele ser suelo. El corte de este lote es relativo.",
+        ]
+    if kind == "vari":
+        return [
+            "Referencia VARI, no es una escala fija.",
+            "Suelo: por debajo de 0,02.",
+            "Débil, media y vigorosa: tercios de la vegetación de este lote.",
+            "Barbecho: suelo y maleza. Pastizal: suelo, cubierta rala y densa.",
+            "Papa: suelo, emergencia y lomos. No separa maleza de papa.",
+            "El VARI no se lee con la tabla de NDVI.",
+        ]
+    if kind == "ndre":
+        return [
+            "El NDRE no usa la tabla de NDVI.",
+            "El suelo es el cuarto más bajo de este lote. El resto son tercios.",
+            "En cultivo sano suele estar entre 0,2 y 0,6.",
+        ]
+    if kind == "tgi":
+        return [
+            "El TGI no usa la tabla de NDVI.",
+            "El suelo es el cuarto más bajo de este lote. El resto son tercios.",
+        ]
+    return []
 
 
 @dataclass
@@ -179,6 +218,7 @@ class ReportMeta:
     zones: list[dict]
     zone_image: io.BytesIO | None
     total_zone_ha: float
+    reference: list[str] = field(default_factory=list)
 
 
 class _Doc:
@@ -270,6 +310,17 @@ class _Doc:
                     self.meta.acquired,
                     "—",
                     _ha(self.meta.total_zone_ha),
+                    str(page_no),
+                ]
+            )
+            page_no += 1
+        if self.meta.reference:
+            rows.append(
+                [
+                    "Referencia",
+                    self.meta.acquired,
+                    "—",
+                    "—",
                     str(page_no),
                 ]
             )
@@ -402,6 +453,25 @@ class _Doc:
             [70 * mm, 28 * mm, 42 * mm, 42 * mm],
         )
 
+    def reference_page(self) -> None:
+        if not self.meta.reference:
+            return
+        self.new_page()
+        c = self.c
+        c.setFillColor(INK)
+        c.setFont("Helvetica-Bold", 16)
+        c.drawString(14 * mm, self.H - 22 * mm, "Referencia, no es una regla")
+        c.setFillColor(MUTED)
+        c.setFont("Helvetica", 9)
+        c.drawString(14 * mm, self.H - 30 * mm, "Sirve para leer el índice. No define el corte de las zonas.")
+        y = self.H - 42 * mm
+        c.setFillColor(INK)
+        c.setFont("Helvetica", 10)
+        for line in self.meta.reference:
+            for wrapped in self._wrap(line, 92):
+                c.drawString(14 * mm, y, wrapped)
+                y -= 14
+
     def _image(self, buf: io.BytesIO | None, x, y, w, h) -> None:
         if not buf:
             self.c.setStrokeColor(LINE)
@@ -477,6 +547,7 @@ def build_report(
     weather_line: str = "",
     layers: list[LayerPage] | None = None,
     zone_image: io.BytesIO | None = None,
+    index_kind: str = "",
 ) -> Path:
     dest.parent.mkdir(parents=True, exist_ok=True)
     now = datetime.now().strftime("%d/%m/%Y %H:%M")
@@ -493,7 +564,9 @@ def build_report(
         zones=zones,
         zone_image=zone_image or _decode_image(rgb_image) or _decode_image(vari_image),
         total_zone_ha=total_ha,
+        reference=reference_lines(index_kind),
     )
+    label = {"vari": "VARI", "tgi": "TGI", "ndvi": "NDVI", "ndre": "NDRE"}.get(index_kind, "Índice")
     if not meta.layers:
         if rgb_preview or rgb_image:
             meta.layers.append(
@@ -512,26 +585,27 @@ def build_report(
             stats = histogram(vari_cog) if vari_cog else {}
             meta.layers.append(
                 LayerPage(
-                    title="VARI",
-                    kind="vari",
+                    title=label,
+                    kind=index_kind or "vari",
                     image=_decode_image(vari_image) or vari_preview,
                     area_ha=total_ha,
                     center=(None, None),
                     gsd=gsd_cm(vari_cog),
-                    bands="1 (Index)",
+                    bands=_bands(index_kind or "vari", 1),
                     stats=stats,
                     vmin=stats.get("min") if stats else vmin,
                     vmax=stats.get("max") if stats else vmax,
-                    hist=_histogram_png(vari_cog),
+                    hist=_histogram_png(vari_cog, label=label),
                     legend=_legend_png(stats.get("min", -0.4), stats.get("max", 0.4)) if stats else None,
                 )
             )
     doc = _Doc(dest, meta)
-    doc.total = 1 + len(meta.layers) + (1 if meta.zones else 0)
+    doc.total = 1 + len(meta.layers) + (1 if meta.zones else 0) + (1 if meta.reference else 0)
     doc.cover()
     for layer in meta.layers:
         doc.layer_page(layer)
     doc.annotations()
+    doc.reference_page()
     doc.c.save()
     return dest
 
@@ -541,6 +615,7 @@ def build_layer_pages(
     rgb,
     vari,
     dsm,
+    index_kind: str = "vari",
     include_rgb: bool,
     include_vari: bool,
     include_dsm: bool,
@@ -554,6 +629,7 @@ def build_layer_pages(
     class_zones: list | None = None,
 ) -> list[LayerPage]:
     pages: list[LayerPage] = []
+    label = {"vari": "VARI", "tgi": "TGI", "ndvi": "NDVI", "ndre": "NDRE"}.get(index_kind, "Índice")
     if include_vari and vari:
         vmin = vari_min if vari_min is not None else vari.value_min
         vmax = vari_max if vari_max is not None else vari.value_max
@@ -564,7 +640,7 @@ def build_layer_pages(
             total = sum(z.area_ha for z in class_zones) or 1
             classes = [
                 {
-                    "name": z.name,
+                    "name": f"{z.name} · {z.description}" if z.description else z.name,
                     "area_ha": z.area_ha,
                     "pct": z.area_ha / total * 100,
                 }
@@ -575,26 +651,26 @@ def build_layer_pages(
             classes = class_areas(
                 vari.cog_path,
                 [
-                    (f"VARI bajo ({_fmt(vmin)} – {_fmt(mid)})", vmin, mid),
-                    (f"VARI medio ({_fmt(mid)} – {_fmt((mid + vmax) / 2)})", mid, (mid + vmax) / 2),
-                    (f"VARI alto ({_fmt((mid + vmax) / 2)} – {_fmt(vmax)})", (mid + vmax) / 2, vmax + 1e-6),
+                    (f"{label} bajo ({_fmt(vmin)} – {_fmt(mid)})", vmin, mid),
+                    (f"{label} medio ({_fmt(mid)} – {_fmt((mid + vmax) / 2)})", mid, (mid + vmax) / 2),
+                    (f"{label} alto ({_fmt((mid + vmax) / 2)} – {_fmt(vmax)})", (mid + vmax) / 2, vmax + 1e-6),
                 ],
                 clip=clip,
             )
         pages.append(
             LayerPage(
-                title="VARI",
-                kind="vari",
+                title=label,
+                kind=index_kind or vari.kind,
                 image=vari_preview,
                 area_ha=area,
                 center=(lat, lon),
                 gsd=gsd_cm(vari.cog_path),
-                bands=_bands("vari", vari.band_count),
+                bands=_bands(index_kind or vari.kind, vari.band_count),
                 stats=stats,
                 classes=classes,
                 vmin=vmin,
                 vmax=vmax,
-                hist=_histogram_png(vari.cog_path, vmin, vmax, clip),
+                hist=_histogram_png(vari.cog_path, vmin, vmax, clip, label),
                 legend=_legend_png(vmin, vmax),
             )
         )

@@ -494,11 +494,14 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
       const blob = await api.reportPdf(projectId, {
         notes,
         include_rgb: true,
-        include_vari: Boolean(layerByKind.vari),
+        include_vari: Boolean(
+          activeKind ? layerByKind[activeKind] : layerByKind.ndvi || layerByKind.ndre || layerByKind.vari || layerByKind.tgi,
+        ),
         include_dsm: Boolean(layerByKind.dsm),
         rgb_image: mapRef.current?.capture() ?? null,
-        vari_min: variRange[0],
-        vari_max: variRange[1],
+        vari_min: activeKind ? variRange[0] : undefined,
+        vari_max: activeKind ? variRange[1] : undefined,
+        index_kind: activeKind || "",
         colormap,
         weather_sky: weatherSky,
       });

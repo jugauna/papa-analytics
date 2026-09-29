@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 from shutil import copyfileobj, rmtree
 
@@ -37,9 +38,8 @@ from app.services.layers import (
 from app.services.pdf import _decode_image, _fetch_preview, _weather_line, build_layer_pages, build_report
 from app.services.sample_raster import write_sample_field
 from app.services.weather import normalize_sky
+from app.services.zoning import INDEX_LABELS
 from app.services.background import get_task, start_task
-from app.services.zonal import stats_for_zone
-
 router = APIRouter(dependencies=[Depends(get_current_user)])
 
 
@@ -302,6 +302,45 @@ def layer_histogram(
     return HistogramOut(kind=kind, **data)
 
 
+def _kind_in_text(text: str) -> str:
+    for kind, label in INDEX_LABELS.items():
+        if re.search(rf"\b{re.escape(label)}\b", text or ""):
+            return kind
+    return ""
+
+
+def _pick_index(project: Project, zones: list[Zone], requested: str) -> tuple[Layer | None, str]:
+    by_kind = {layer.kind: layer for layer in project.layers}
+    counts: dict[str, int] = {}
+    for zone in zones:
+        if (zone.role or "") != "vari_class":
+            continue
+        kind = _kind_in_text(zone.description or "")
+        if kind:
+            counts[kind] = counts.get(kind, 0) + 1
+    zone_kind = max(counts, key=counts.get) if counts else ""
+    if zone_kind and zone_kind in by_kind:
+        return by_kind[zone_kind], zone_kind
+    wanted = (requested or "").lower()
+    if wanted in INDEX_LABELS and wanted in by_kind:
+        return by_kind[wanted], wanted
+    for kind in ("ndvi", "ndre", "vari", "tgi"):
+        if kind in by_kind:
+            return by_kind[kind], kind
+    return None, ""
+
+
+def _zone_tipo(zone: Zone, index_kind: str) -> str:
+    role = zone.role or "annotation"
+    if role == "boundary":
+        return "Lote"
+    if role != "vari_class":
+        return "Área"
+    kind = _kind_in_text(zone.description or "") or index_kind
+    label = INDEX_LABELS.get(kind, "")
+    return f"Zona {label}" if label else "Zona"
+
+
 @router.post("/{project_id}/reports/pdf")
 def create_report(project_id: str, payload: ReportRequest, db: Session = Depends(get_db)):
     project = get_project(db, project_id)
@@ -317,7 +356,7 @@ def create_report(project_id: str, payload: ReportRequest, db: Session = Depends
         db.commit()
 
     zones = db.query(Zone).filter(Zone.project_id == project.id).all()
-    vari = next((layer for layer in project.layers if layer.kind == "vari"), None)
+    index_layer, index_kind = _pick_index(project, zones, payload.index_kind)
     rgb = next((layer for layer in project.layers if layer.kind == "orthomosaic"), None)
     dsm = next((layer for layer in project.layers if layer.kind == "dsm"), None)
     boundary = next((z for z in zones if z.role == "boundary"), None)
@@ -326,21 +365,17 @@ def create_report(project_id: str, payload: ReportRequest, db: Session = Depends
     zone_rows = []
     for zone in zones:
         role = zone.role or "annotation"
-        row = {
-            "name": zone.name,
-            "role": role,
-            "tipo": "Lote" if role == "boundary" else "Zona VARI" if role == "vari_class" else "Área",
-            "area_ha": zone.area_ha,
-            "area_m2": zone.area_m2,
-            "color": zone.color,
-            "stats": {},
-        }
-        if vari:
-            try:
-                row["stats"] = stats_for_zone(json.loads(zone.geojson), vari.cog_path)
-            except Exception:
-                row["stats"] = {}
-        zone_rows.append(row)
+        zone_rows.append(
+            {
+                "name": zone.name,
+                "role": role,
+                "tipo": _zone_tipo(zone, index_kind),
+                "area_ha": zone.area_ha,
+                "area_m2": zone.area_m2,
+                "color": zone.color,
+                "stats": {},
+            }
+        )
 
     from app.services.cog import titiler_file_url
 
@@ -352,10 +387,11 @@ def create_report(project_id: str, payload: ReportRequest, db: Session = Depends
         )
 
     rgb_preview = _preview(rgb, extra_qs(rgb)) if payload.include_rgb and rgb else None
-    vari_extra = extra_qs(vari) if vari else ""
-    if vari and payload.vari_min is not None and payload.vari_max is not None:
-        vari_extra = f"rescale={payload.vari_min},{payload.vari_max}&colormap_name={payload.colormap or 'rdylgn'}"
-    vari_preview = _preview(vari, vari_extra) if payload.include_vari and vari else None
+    same_index = (payload.index_kind or "").lower() == index_kind
+    index_extra = extra_qs(index_layer) if index_layer else ""
+    if index_layer and same_index and payload.vari_min is not None and payload.vari_max is not None:
+        index_extra = f"rescale={payload.vari_min},{payload.vari_max}&colormap_name={payload.colormap or 'rdylgn'}"
+    vari_preview = _preview(index_layer, index_extra) if payload.include_vari and index_layer else None
     dsm_preview = _preview(dsm, extra_qs(dsm)) if payload.include_dsm and dsm else None
 
     class_zones = [z for z in zones if z.role == "vari_class"]
@@ -368,8 +404,9 @@ def create_report(project_id: str, payload: ReportRequest, db: Session = Depends
     )
     pages = build_layer_pages(
         rgb=rgb,
-        vari=vari,
+        vari=index_layer,
         dsm=dsm,
+        index_kind=index_kind,
         include_rgb=payload.include_rgb,
         include_vari=payload.include_vari,
         include_dsm=payload.include_dsm,
@@ -377,8 +414,8 @@ def create_report(project_id: str, payload: ReportRequest, db: Session = Depends
         vari_preview=vari_preview,
         dsm_preview=dsm_preview,
         zone_ha=total_ha,
-        vari_min=payload.vari_min,
-        vari_max=payload.vari_max,
+        vari_min=payload.vari_min if same_index else None,
+        vari_max=payload.vari_max if same_index else None,
         clip=clip,
         class_zones=class_zones,
     )
@@ -394,12 +431,13 @@ def create_report(project_id: str, payload: ReportRequest, db: Session = Depends
         vari_image=payload.vari_image,
         rgb_preview=rgb_preview,
         vari_preview=vari_preview,
-        vari_cog=vari.cog_path if vari else None,
+        vari_cog=index_layer.cog_path if index_layer else None,
         acquired=format_art(project.flight_started_at),
         duration=format_duration(duration_seconds(project)),
         weather_line=_weather_line(weather, project.weather_sky),
         layers=pages,
         zone_image=_decode_image(payload.rgb_image or payload.vari_image),
+        index_kind=index_kind,
     )
     filename = f"{project.name.replace(' ', '_')}.pdf"
     return FileResponse(dest, media_type="application/pdf", filename=filename)

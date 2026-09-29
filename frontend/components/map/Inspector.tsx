@@ -605,8 +605,8 @@ export function Inspector(props: {
               className="h-28 w-full rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-xs"
             />
             <p className="text-[11px] text-zinc-500">
-              Portada con fecha de vuelo y clima, una página por capa (mapa, GSD, histograma,
-              estadísticas) y anotaciones.
+              Portada, el mapa del índice de las zonas, sus hectáreas y la referencia al final.
+              La referencia no define el corte.
             </p>
             <button
               onClick={props.onExport}

@@ -302,6 +302,7 @@ export const api = {
       vari_max?: number;
       colormap?: string;
       weather_sky?: string;
+      index_kind?: string;
     },
   ) => {
     const res = await req(`/api/projects/${projectId}/reports/pdf`, {
