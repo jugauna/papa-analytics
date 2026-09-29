@@ -9,6 +9,7 @@ import type {
   OdmJob,
   OdmStatus,
   Project,
+  Sensor,
   UserRole,
   Zone,
   ZoneStats,
@@ -145,10 +146,11 @@ export const api = {
 
   startOdmJob: async (
     projectId: string,
-    payload: { preset: string; files?: File[]; incoming?: string },
+    payload: { preset: string; sensor?: Sensor; files?: File[]; incoming?: string },
   ) => {
     const form = new FormData();
     form.append("preset", payload.preset);
+    form.append("sensor", payload.sensor || "rgb");
     if (payload.incoming) form.append("incoming", payload.incoming);
     for (const file of payload.files || []) {
       form.append("files", file);

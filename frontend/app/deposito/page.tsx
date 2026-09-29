@@ -279,7 +279,10 @@ export default function DepositoPage() {
               >
                 <div className="font-medium">{flight.name}</div>
                 <div className="text-[11px] text-zinc-500">
-                  {flight.images} fotos · {flight.files} archivos · {formatBytes(flight.bytes)}
+                  {flight.ms > 0
+                    ? `${flight.rgb} RGB · ${flight.ms} multiespectrales`
+                    : `${flight.images} fotos`}{" "}
+                  · {flight.files} archivos · {formatBytes(flight.bytes)}
                   {flight.mosaicos ? ` · ${flight.mosaicos} mosaicos` : ""}
                 </div>
               </button>

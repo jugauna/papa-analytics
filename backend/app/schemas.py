@@ -217,6 +217,8 @@ class DepositoFlightOut(BaseModel):
     name: str
     files: int
     images: int
+    rgb: int = 0
+    ms: int = 0
     bytes: int
     updated_at: datetime
     mosaicos: int = 0

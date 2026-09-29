@@ -147,15 +147,21 @@ export type OdmJob = {
   updated_at: string;
 };
 
+export type Sensor = "rgb" | "ms";
+
 export type IncomingFolder = {
   name: string;
   images: number;
+  rgb: number;
+  ms: number;
 };
 
 export type DepositoFlight = {
   name: string;
   files: number;
   images: number;
+  rgb: number;
+  ms: number;
   bytes: number;
   updated_at: string;
   mosaicos: number;

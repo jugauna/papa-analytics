@@ -6,7 +6,7 @@ from pathlib import Path
 from shutil import rmtree
 
 from app.core.config import settings
-from app.services.odm import IMAGE_EXTS
+from app.services.odm import IMAGE_EXTS, count_by_sensor
 
 FLIGHT_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{1,79}$")
 DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
@@ -61,10 +61,13 @@ def flight_summary(path: Path) -> dict:
     mtimes = [p.stat().st_mtime for p in files] or [path.stat().st_mtime]
     mosaic = mosaicos_root() / path.name
     mosaic_files = [p for p in mosaic.iterdir() if p.is_file()] if mosaic.is_dir() else []
+    counts = count_by_sensor(images)
     return {
         "name": path.name,
         "files": len(files),
         "images": len(images),
+        "rgb": counts["rgb"],
+        "ms": counts["ms"],
         "bytes": bytes_total,
         "updated_at": datetime.fromtimestamp(max(mtimes), tz=timezone.utc),
         "mosaicos": len(mosaic_files),

@@ -13,6 +13,7 @@ import type {
   OdmJob,
   OdmStatus,
   Project,
+  Sensor,
   Zone,
   ZoneStats,
 } from "@/lib/types";
@@ -63,6 +64,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [odm, setOdm] = useState<OdmStatus | null>(null);
   const [incoming, setIncoming] = useState<IncomingFolder[]>([]);
   const [preset, setPreset] = useState("rapido");
+  const [sensor, setSensor] = useState<Sensor>("rgb");
   const [selectedIncoming, setSelectedIncoming] = useState("");
   const [flightFiles, setFlightFiles] = useState<File[]>([]);
   const [job, setJob] = useState<OdmJob | null>(null);
@@ -233,6 +235,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     try {
       const created = await api.startOdmJob(projectId, {
         preset,
+        sensor,
         files: selectedIncoming ? [] : flightFiles,
         incoming: selectedIncoming || undefined,
       });
@@ -564,6 +567,8 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
           incoming={incoming}
           preset={preset}
           setPreset={setPreset}
+          sensor={sensor}
+          setSensor={setSensor}
           selectedIncoming={selectedIncoming}
           setSelectedIncoming={setSelectedIncoming}
           fileLabel={

@@ -14,8 +14,12 @@ from app.services.cog import project_dir
 from app.services.odm import (
     IMAGE_EXTS,
     PRESETS,
+    SENSOR_LABELS,
+    SENSORS,
+    count_by_sensor,
     explain_failure,
     extract_zip,
+    image_sensor,
     list_images,
     odm_available,
     odm_is_remote,
@@ -99,7 +103,9 @@ def list_incoming():
     folders = []
     for path in sorted(settings.incoming_dir.iterdir()):
         if path.is_dir():
-            folders.append({"name": path.name, "images": len(list_images(path))})
+            images = list_images(path)
+            counts = count_by_sensor(images)
+            folders.append({"name": path.name, "images": len(images), **counts})
     return {"folders": folders}
 
 
@@ -131,6 +137,7 @@ def get_job(project_id: str, job_id: str, db: Session = Depends(get_db)):
 async def create_job(
     project_id: str,
     preset: str = Form("notebook"),
+    sensor: str = Form("rgb"),
     incoming: str = Form(""),
     files: list[UploadFile] | None = File(default=None),
     db: Session = Depends(get_db),
@@ -148,6 +155,13 @@ async def create_job(
         raise HTTPException(status_code=503, detail=f"{detail}. {hint}")
     if preset not in PRESETS:
         raise HTTPException(status_code=400, detail="preset debe ser rapido, notebook o calidad")
+    if sensor not in SENSORS:
+        raise HTTPException(status_code=400, detail="sensor debe ser rgb o ms")
+    if sensor == "ms":
+        raise HTTPException(
+            status_code=400,
+            detail="El cosido de las bandas multiespectrales todavía no está disponible. Elegí RGB.",
+        )
 
     dest = project_dir(settings.data_dir, project.id) / "flight"
     dest.mkdir(parents=True, exist_ok=True)
@@ -160,7 +174,7 @@ async def create_job(
             source = resolve_incoming(incoming.strip())
         except (ValueError, FileNotFoundError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        for image in list_images(source):
+        for image in list_images(source, sensor):
             copy2(image, dest / image.name)
     else:
         if not files:
@@ -176,10 +190,21 @@ async def create_job(
                 target.unlink(missing_ok=True)
             elif suffix not in IMAGE_EXTS:
                 target.unlink(missing_ok=True)
+        for image in list_images(dest):
+            if image_sensor(image) != sensor:
+                image.unlink(missing_ok=True)
 
-    images = list_images(dest)
+    images = list_images(dest, sensor)
     if len(images) < 3:
-        raise HTTPException(status_code=400, detail=f"Se encontraron {len(images)} fotos. Mínimo 3 JPEG/TIFF con GPS.")
+        other = "ms" if sensor == "rgb" else "rgb"
+        source_counts = count_by_sensor(list_images(source)) if incoming.strip() else {}
+        extra = ""
+        if source_counts.get(other):
+            extra = f" La carpeta tiene {source_counts[other]} fotos {SENSOR_LABELS[other]}."
+        raise HTTPException(
+            status_code=400,
+            detail=f"Se encontraron {len(images)} fotos {SENSOR_LABELS[sensor]}. Mínimo 3 con GPS.{extra}",
+        )
 
     job = PhotogrammetryJob(
         project_id=project.id,

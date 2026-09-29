@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { IncomingFolder, Layer, OdmJob, OdmStatus } from "@/lib/types";
+import type { IncomingFolder, Layer, OdmJob, OdmStatus, Sensor } from "@/lib/types";
 import { formatElapsed, jobElapsedSeconds } from "@/lib/time";
 
 const LABELS: Record<string, string> = {
@@ -31,6 +31,8 @@ export function LayerPanel({
   incoming,
   preset,
   setPreset,
+  sensor,
+  setSensor,
   selectedIncoming,
   setSelectedIncoming,
   fileLabel,
@@ -60,6 +62,8 @@ export function LayerPanel({
   incoming: IncomingFolder[];
   preset: string;
   setPreset: (v: string) => void;
+  sensor: Sensor;
+  setSensor: (v: Sensor) => void;
   selectedIncoming: string;
   setSelectedIncoming: (v: string) => void;
   fileLabel: string;
@@ -72,6 +76,8 @@ export function LayerPanel({
 }) {
   if (showFlight) {
     const active = job && !["completed", "failed", "canceled"].includes(job.status);
+    const chosenFolder = incoming.find((folder) => folder.name === selectedIncoming);
+    const skipped = chosenFolder ? (sensor === "rgb" ? chosenFolder.ms : chosenFolder.rgb) : 0;
     return (
       <aside className={`flex h-full min-h-0 w-full flex-col border-r border-ink-700 bg-ink-850 ${className}`}>
         <div className="flex items-center justify-between border-b border-ink-700 px-3 py-3">
@@ -106,6 +112,19 @@ export function LayerPanel({
               <option value="calidad">Calidad (más lento)</option>
             </select>
           </label>
+          <label className="block text-xs text-zinc-400">
+            Fotos a coser
+            <select
+              value={sensor}
+              onChange={(e) => setSensor(e.target.value as Sensor)}
+              className="mt-1 w-full rounded-md border border-ink-600 bg-ink-800 px-2 py-1.5 text-sm"
+            >
+              <option value="rgb">RGB (cámara común)</option>
+              <option value="ms" disabled>
+                Multiespectral (próximamente)
+              </option>
+            </select>
+          </label>
           <label className="block cursor-pointer rounded-md border border-dashed border-ink-600 px-2 py-3 text-center text-xs hover:border-zinc-400">
             {fileLabel || "JPEG del vuelo (varias) o ZIP"}
             <input
@@ -127,7 +146,7 @@ export function LayerPanel({
           </label>
           {incoming.length > 0 && (
             <label className="block text-xs text-zinc-400">
-              Carpeta en data/incoming
+              Carpeta del Depósito
               <select
                 value={selectedIncoming}
                 onChange={(e) => setSelectedIncoming(e.target.value)}
@@ -136,11 +155,19 @@ export function LayerPanel({
                 <option value="">—</option>
                 {incoming.map((folder) => (
                   <option key={folder.name} value={folder.name}>
-                    {folder.name} ({folder.images} fotos)
+                    {folder.name} (
+                    {folder.ms > 0 ? `${folder.rgb} RGB · ${folder.ms} multiespectrales` : `${folder.images} fotos`})
                   </option>
                 ))}
               </select>
             </label>
+          )}
+          {chosenFolder && skipped > 0 && (
+            <p className="rounded-md bg-ink-800 px-2 py-1.5 text-[11px] text-zinc-400">
+              {sensor === "rgb"
+                ? `Se cosen solo las ${chosenFolder.rgb} fotos RGB. Las ${chosenFolder.ms} multiespectrales se dejan para el NDVI.`
+                : `Se cosen solo las ${chosenFolder.ms} multiespectrales. Las ${chosenFolder.rgb} RGB se dejan.`}
+            </p>
           )}
           {job && (
             <div className="rounded-md border border-ink-600 p-2 text-xs">

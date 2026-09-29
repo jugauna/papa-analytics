@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import zipfile
 from pathlib import Path
 from urllib.parse import urlparse
@@ -10,6 +11,10 @@ import httpx
 from app.core.config import settings
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".tif", ".tiff", ".png"}
+# DJI Mavic 3M: RGB = *_D.JPG, bandas = *_MS_G|R|RE|NIR.TIF. No se pueden coser juntas.
+MS_BAND_RE = re.compile(r"_MS_(G|R|RE|NIR)\.tiff?$", re.IGNORECASE)
+SENSORS = ("rgb", "ms")
+SENSOR_LABELS = {"rgb": "RGB", "ms": "multiespectrales"}
 ODM_STATUSES = {
     10: "queued",
     20: "running",
@@ -82,10 +87,27 @@ def odm_available() -> tuple[bool, str]:
         return False, f"NodeODM no disponible: {exc}"
 
 
-def list_images(folder: Path) -> list[Path]:
-    files = [p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() in IMAGE_EXTS]
+def image_sensor(path: Path) -> str:
+    return "ms" if MS_BAND_RE.search(path.name) else "rgb"
+
+
+def list_images(folder: Path, sensor: str | None = None) -> list[Path]:
+    files = [
+        p
+        for p in folder.rglob("*")
+        if p.is_file()
+        and p.suffix.lower() in IMAGE_EXTS
+        and (sensor is None or image_sensor(p) == sensor)
+    ]
     files.sort()
     return files
+
+
+def count_by_sensor(paths: list[Path]) -> dict[str, int]:
+    counts = {sensor: 0 for sensor in SENSORS}
+    for path in paths:
+        counts[image_sensor(path)] += 1
+    return counts
 
 
 def extract_zip(zip_path: Path, dest: Path) -> list[Path]:
