@@ -35,6 +35,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [zones, setZones] = useState<Zone[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
+  const [indexStartedAt, setIndexStartedAt] = useState<number | null>(null);
   const [tab, setTab] = useState<"visual" | "anotaciones" | "info" | "reporte">("visual");
   const [tool, setTool] = useState<DrawTool>("pan");
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
@@ -167,10 +168,11 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   }, [job?.id, job?.status, load, projectId]);
 
   useEffect(() => {
-    if (!job || ["completed", "failed", "canceled"].includes(job.status)) return;
+    const jobRunning = Boolean(job && !["completed", "failed", "canceled"].includes(job.status));
+    if (!jobRunning && indexStartedAt == null) return;
     const id = window.setInterval(() => setClock(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, [job?.id, job?.status]);
+  }, [job?.id, job?.status, indexStartedAt]);
 
   useEffect(() => {
     if (draftGeom) {
@@ -260,17 +262,25 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   async function generateIndex() {
     const indices = [...(wantVari ? ["vari"] : []), ...(wantTgi ? ["tgi"] : [])];
     if (!indices.length) return;
-    setBusy("Generando índices…");
+    const labels: Record<string, string> = { vari: "VARI", tgi: "TGI" };
+    setIndexStartedAt(Date.now());
+    setClock(Date.now());
     try {
-      await api.generateIndices(projectId, indices);
+      for (let i = 0; i < indices.length; i++) {
+        const kind = indices[i];
+        setBusy(`${labels[kind] || kind}, ${i + 1} de ${indices.length}`);
+        await api.generateIndices(projectId, [kind]);
+      }
       await load();
       setVisible((v) => ({ ...v, vari: wantVari, tgi: wantTgi && !wantVari }));
       setShowIndex(false);
       setTab("visual");
     } catch (err) {
+      await load().catch(() => undefined);
       setError(err instanceof Error ? err.message : "Error al generar índice");
     } finally {
       setBusy("");
+      setIndexStartedAt(null);
     }
   }
 
@@ -517,7 +527,11 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
         <div className="flex items-center justify-between bg-sky-950/80 px-4 py-1.5 text-xs text-sky-100">
           <span>{busy}</span>
           <span className="tabular-nums text-sky-300">
-            {job ? formatElapsed(jobElapsedSeconds(job, clock)) : "Procesando en este equipo"}
+            {indexStartedAt != null
+              ? formatElapsed((clock - indexStartedAt) / 1000)
+              : job
+                ? formatElapsed(jobElapsedSeconds(job, clock))
+                : "Procesando en este equipo"}
           </span>
         </div>
       )}
