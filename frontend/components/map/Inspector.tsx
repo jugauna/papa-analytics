@@ -176,11 +176,11 @@ export function Inspector(props: {
                 )}
               </div>
             )}
-            {vari ? (
+            {zoneKind ? (
               <>
                 <div>
                   <div className="text-xs font-medium uppercase tracking-wide text-zinc-300">
-                    Índice VARI
+                    Índice {zoneLabel}
                   </div>
                 </div>
                 <div>
@@ -284,7 +284,7 @@ export function Inspector(props: {
               </>
             ) : (
               <p className="text-xs text-zinc-500">
-                Generá VARI desde el panel izquierdo para ver paleta e histograma.
+                Prendé VARI, TGI, NDVI o NDRE en Capas para ver paleta e histograma.
               </p>
             )}
             {(props.layers.some((layer) => layer.kind === "ndvi") ||
@@ -399,7 +399,7 @@ export function Inspector(props: {
               const items = props.zones.filter((z) => (z.role || "annotation") === role);
               if (!items.length) return null;
               const title =
-                role === "boundary" ? "Lote" : role === "vari_class" ? "Zonas VARI" : "Anotaciones";
+                role === "boundary" ? "Lote" : role === "vari_class" ? "Zonas" : "Anotaciones";
               return (
                 <div key={role} className="space-y-2">
                   <div className="text-[11px] uppercase tracking-wide text-zinc-500">{title}</div>
@@ -438,7 +438,7 @@ export function Inspector(props: {
                         </div>
                         {s && (
                           <div className="mt-1 text-[11px] text-zinc-500">
-                            VARI medio {s.mean?.toFixed(3) ?? "—"}
+                            {INDEX_LABELS[s.layer_kind] || "Índice"} medio {s.mean?.toFixed(3) ?? "—"}
                           </div>
                         )}
                         {canEdit && role === "annotation" && (
@@ -460,7 +460,7 @@ export function Inspector(props: {
             })}
             {!props.zones.length && !props.draftGeom && (
               <p className="text-xs text-zinc-500">
-                Dibujá el lote (Área + Guardar lote) o importá GeoJSON/KML. Después generá zonas VARI.
+                Dibujá el lote (Área + Guardar lote) o importá GeoJSON/KML. Después generá zonas del índice prendido.
               </p>
             )}
           </div>

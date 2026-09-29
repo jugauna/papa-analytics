@@ -122,8 +122,6 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     setWeatherSky(proj.weather_sky || "");
     if (proj.has_vari) {
       setVisible((v) => ({ ...v, vari: true }));
-      const vari = proj.layers?.find((l) => l.kind === "vari");
-      if (vari) setVariRange([vari.value_min, vari.value_max]);
     }
   }, [projectId]);
 
@@ -217,17 +215,23 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   }, [showFlight, showIndex]);
 
   const boundaryId = zones.find((z) => z.role === "boundary")?.id;
+  const activeLayer = activeKind ? layerByKind[activeKind] : undefined;
 
   useEffect(() => {
-    if (!layerByKind.vari) return;
+    if (!activeLayer) return;
+    setVariRange([activeLayer.value_min, activeLayer.value_max]);
+  }, [activeKind, activeLayer?.id, activeLayer?.value_min, activeLayer?.value_max]);
+
+  useEffect(() => {
+    if (!activeKind) return;
     const timer = window.setTimeout(() => {
       api
-        .histogram(projectId, "vari", variRange[0], variRange[1])
+        .histogram(projectId, activeKind, variRange[0], variRange[1])
         .then(setHistogram)
         .catch(() => undefined);
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [projectId, layerByKind.vari?.id, boundaryId, variRange]);
+  }, [projectId, activeKind, boundaryId, variRange]);
 
   async function rename(name: string) {
     const updated = await api.updateProject(projectId, { name });
@@ -346,10 +350,9 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     setTool("pan");
     setSelectedZoneId(zone.id);
     setTab("anotaciones");
-    if (layerByKind.vari) {
-      const s = await api.zoneStats(projectId, zone.id, "vari");
+    if (activeKind) {
+      const s = await api.zoneStats(projectId, zone.id, activeKind);
       setStats((prev) => ({ ...prev, [zone.id]: s }));
-      api.histogram(projectId, "vari").then(setHistogram).catch(() => undefined);
     }
   }
 
@@ -369,9 +372,6 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
       setZones((list) => [...list.filter((z) => z.role !== "boundary"), zone]);
       setSelectedZoneId(zone.id);
       setTab("anotaciones");
-      if (layerByKind.vari) {
-        api.histogram(projectId, "vari").then(setHistogram).catch(() => undefined);
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo importar el lote");
     } finally {
@@ -398,9 +398,6 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     const zone = await api.setBoundary(projectId, id);
     setZones((list) => list.map((item) => (item.id === zone.id ? zone : item.role === "boundary" ? { ...item, role: "annotation" } : item)));
     setSelectedZoneId(zone.id);
-    if (layerByKind.vari) {
-      api.histogram(projectId, "vari").then(setHistogram).catch(() => undefined);
-    }
   }
 
   async function detectLote() {
@@ -416,9 +413,6 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
       setZones((list) => [...list.filter((z) => z.role !== "boundary"), zone]);
       setSelectedZoneId(zone.id);
       setTab("anotaciones");
-      if (layerByKind.vari) {
-        api.histogram(projectId, "vari").then(setHistogram).catch(() => undefined);
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo detectar el lote");
     } finally {
@@ -432,6 +426,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     try {
       const created = await api.readingZones(projectId, recipe);
       setZones((list) => [...list.filter((z) => z.role !== "vari_class"), ...created]);
+      setZoneKind("vari");
       setVisible((v) => ({ ...v, vari: true }));
       setTab("anotaciones");
       if (layerByKind.vari) {
@@ -486,8 +481,8 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   async function updateZoneGeom(id: string, geom: GeoJSON.Polygon) {
     const zone = await api.updateZone(projectId, id, { geojson: geom });
     setZones((list) => list.map((item) => (item.id === id ? zone : item)));
-    if (layerByKind.vari) {
-      const s = await api.zoneStats(projectId, zone.id, "vari");
+    if (activeKind) {
+      const s = await api.zoneStats(projectId, zone.id, activeKind);
       setStats((prev) => ({ ...prev, [zone.id]: s }));
     }
   }
@@ -688,6 +683,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
             }}
             onUpdateZone={updateZoneGeom}
             variRange={variRange}
+            indexKind={activeKind}
             colormap={colormap}
             solid={solid}
             equalize={equalize}

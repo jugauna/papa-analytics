@@ -85,6 +85,8 @@ function equalizedColormap(
   return stops;
 }
 
+const INDEX_KINDS = new Set(["vari", "tgi", "ndvi", "ndre"]);
+
 export function tileUrl(
   layer: Layer,
   variRange: [number, number],
@@ -92,9 +94,10 @@ export function tileUrl(
   solid: boolean,
   equalize: boolean,
   histogram: Histogram | null,
+  indexKind: string | null,
 ) {
   let url = layer.tile_url.replace(/bidx=1,2,3/g, "bidx=1&bidx=2&bidx=3");
-  if (layer.kind !== "vari" && layer.kind !== "tgi") return url;
+  if (!INDEX_KINDS.has(layer.kind) || layer.kind !== indexKind) return url;
   const canEqualize = equalize && histogram && histogram.max > histogram.min && histogram.kind === layer.kind;
   if (canEqualize && histogram) {
     url = url.replace(/rescale=[^&]+/, `rescale=${variRange[0]},${variRange[1]}`);

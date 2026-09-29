@@ -21,6 +21,7 @@ type Props = {
   onCancelDraft: () => void;
   onUpdateZone?: (id: string, geom: GeoJSON.Polygon) => void;
   variRange: [number, number];
+  indexKind: string | null;
   colormap: string;
   solid: boolean;
   equalize: boolean;
@@ -49,6 +50,7 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
     onCancelDraft,
     onUpdateZone,
     variRange,
+    indexKind,
     colormap,
     solid,
     equalize,
@@ -534,7 +536,7 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
         if (!layer || !visible[kind]) continue;
         map.addSource(sourceId, {
           type: "raster",
-          tiles: [tileUrl(layer, variRange, colormap, solid, equalize, histogram)],
+          tiles: [tileUrl(layer, variRange, colormap, solid, equalize, histogram, indexKind)],
           tileSize: 256,
           bounds: layer.bounds,
           minzoom: 0,
@@ -569,7 +571,7 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
     };
     if (map.isStyleLoaded() && readyRef.current) apply();
     else map.once("load", apply);
-  }, [layers, visible, opacity, variRange, colormap, solid, equalize, histogram]);
+  }, [layers, visible, opacity, variRange, indexKind, colormap, solid, equalize, histogram]);
 
   useEffect(() => {
     const map = mapRef.current;
