@@ -13,6 +13,8 @@ log = logging.getLogger("layers")
 
 # Productos del cosido. Al abrir el proyecto, el lado que no procesó los toma del disco compartido.
 STITCH_KINDS = ("orthomosaic", "dsm", "multispectral")
+# Índices calculados. El archivo queda en el disco compartido; la otra base los registra al abrir.
+INDEX_KINDS = ("vari", "tgi", "ndvi", "ndre")
 
 
 KIND_FILES = {
@@ -138,7 +140,7 @@ def adopt_shared_rasters(db, project_id: str) -> None:
         for layer in db.query(Layer).filter(Layer.project_id == project_id)
     }
     changed = False
-    for kind in STITCH_KINDS:
+    for kind in STITCH_KINDS + INDEX_KINDS:
         path = folder / KIND_FILES[kind]
         if not path.is_file():
             continue

@@ -1,7 +1,8 @@
 """Cálculos largos fuera del request.
 
-Cloudflare cierra la conexión a los 100 s (error 524). El NDVI y las zonas de un
-mosaico grande tardan más, así que el POST responde enseguida y el hilo sigue.
+Cloudflare cierra la conexión a los 100 s (error 524). El índice, las zonas, el
+lote y las lecturas de un mosaico grande tardan más, así que el POST responde
+enseguida y el hilo sigue.
 """
 
 from __future__ import annotations

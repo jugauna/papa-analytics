@@ -261,13 +261,20 @@ export const api = {
     return waitTask<Zone[]>(projectId, task.id);
   },
 
-  autoBoundary: (projectId: string, kind = "vari") =>
-    req(`/api/projects/${projectId}/zones/auto-boundary?kind=${encodeURIComponent(kind)}`, {
-      method: "POST",
-    }).then(parse<Zone>),
+  autoBoundary: async (projectId: string, kind = "vari") => {
+    const task = await req(
+      `/api/projects/${projectId}/zones/auto-boundary?kind=${encodeURIComponent(kind)}`,
+      { method: "POST" },
+    ).then(parse<{ id: string }>);
+    return waitTask<Zone>(projectId, task.id);
+  },
 
-  readingZones: (projectId: string, recipe: "barbecho" | "pastizal" | "papa") =>
-    req(`/api/projects/${projectId}/zones/readings/${recipe}`, { method: "POST" }).then(parse<Zone[]>),
+  readingZones: async (projectId: string, recipe: "barbecho" | "pastizal" | "papa") => {
+    const task = await req(`/api/projects/${projectId}/zones/readings/${recipe}`, {
+      method: "POST",
+    }).then(parse<{ id: string }>);
+    return waitTask<Zone[]>(projectId, task.id);
+  },
 
   setBoundary: (projectId: string, zoneId: string) =>
     req(`/api/projects/${projectId}/zones/${zoneId}/as-boundary`, { method: "POST" }).then(

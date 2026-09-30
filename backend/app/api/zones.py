@@ -187,7 +187,36 @@ def _store_rows(db: Session, project_id: str, rows: list[dict], replace_role: st
     return created
 
 
-@router.post("/{project_id}/zones/auto-boundary", response_model=ZoneOut)
+def _compute_boundary(project_id: str, kind: str) -> dict:
+    db = SessionLocal()
+    try:
+        project = get_project(db, project_id)
+        layer = _index_layer(project, kind)
+        try:
+            row = auto_boundary(layer.cog_path, kind)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        _clear_boundary(db, project.id)
+        zone = Zone(
+            project_id=project.id,
+            name=row["name"],
+            role="boundary",
+            class_key=row["class_key"],
+            color=row["color"],
+            description=row["description"],
+            geojson=dumps(row["geojson"]),
+            area_m2=row["area_m2"],
+            area_ha=row["area_ha"],
+        )
+        db.add(zone)
+        db.commit()
+        db.refresh(zone)
+        return _zone_out(zone).model_dump(mode="json")
+    finally:
+        db.close()
+
+
+@router.post("/{project_id}/zones/auto-boundary", response_model=TaskStartOut)
 def generate_boundary(
     project_id: str,
     kind: str = Query("vari"),
@@ -195,30 +224,37 @@ def generate_boundary(
     _: User = Depends(require_editor),
 ):
     project = get_project(db, project_id)
-    layer = _index_layer(project, kind)
+    _index_layer(project, kind)
+    project_id = project.id
+    index_kind = kind
+    task = start_task(project_id, lambda: _compute_boundary(project_id, index_kind))
+    return TaskStartOut(id=task.id, status=task.status)
+
+
+def _compute_reading(project_id: str, recipe: str) -> list[dict]:
+    db = SessionLocal()
     try:
-        row = auto_boundary(layer.cog_path, kind)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    _clear_boundary(db, project.id)
-    zone = Zone(
-        project_id=project.id,
-        name=row["name"],
-        role="boundary",
-        class_key=row["class_key"],
-        color=row["color"],
-        description=row["description"],
-        geojson=dumps(row["geojson"]),
-        area_m2=row["area_m2"],
-        area_ha=row["area_ha"],
-    )
-    db.add(zone)
-    db.commit()
-    db.refresh(zone)
-    return _zone_out(zone)
+        project = get_project(db, project_id)
+        vari = next((layer for layer in project.layers if layer.kind == "vari"), None)
+        if not vari:
+            raise HTTPException(status_code=400, detail="Generá VARI primero")
+        boundary = (
+            db.query(Zone)
+            .filter(Zone.project_id == project.id, Zone.role == "boundary")
+            .one_or_none()
+        )
+        clip = json.loads(boundary.geojson) if boundary else None
+        try:
+            rows = reading_zones(vari.cog_path, recipe, clip)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        created = _store_rows(db, project.id, rows, "vari_class")
+        return _zones_payload(created)
+    finally:
+        db.close()
 
 
-@router.post("/{project_id}/zones/readings/{recipe}", response_model=list[ZoneOut])
+@router.post("/{project_id}/zones/readings/{recipe}", response_model=TaskStartOut)
 def generate_reading(
     project_id: str,
     recipe: str,
@@ -228,21 +264,11 @@ def generate_reading(
     project = get_project(db, project_id)
     if recipe not in READINGS:
         raise HTTPException(status_code=400, detail="Lectura no soportada")
-    vari = next((layer for layer in project.layers if layer.kind == "vari"), None)
-    if not vari:
+    if not any(layer.kind == "vari" for layer in project.layers):
         raise HTTPException(status_code=400, detail="Generá VARI primero")
-    boundary = (
-        db.query(Zone)
-        .filter(Zone.project_id == project.id, Zone.role == "boundary")
-        .one_or_none()
-    )
-    clip = json.loads(boundary.geojson) if boundary else None
-    try:
-        rows = reading_zones(vari.cog_path, recipe, clip)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    created = _store_rows(db, project.id, rows, "vari_class")
-    return [_zone_out(z) for z in created]
+    project_id = project.id
+    task = start_task(project_id, lambda: _compute_reading(project_id, recipe))
+    return TaskStartOut(id=task.id, status=task.status)
 
 
 @router.post("/{project_id}/zones/{zone_id}/as-boundary", response_model=ZoneOut)
