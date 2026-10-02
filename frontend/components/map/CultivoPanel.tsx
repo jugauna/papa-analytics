@@ -1,6 +1,8 @@
 "use client";
 
-import type { Cultivo } from "@/lib/types";
+import { useState } from "react";
+
+import type { Cultivo, SamplePoint } from "@/lib/types";
 
 import { LotCurve } from "./LotCurve";
 
@@ -22,6 +24,10 @@ export function CultivoPanel({
   onDose,
   onExport,
   onExclude,
+  samples,
+  onSuggestSamples,
+  onDownloadSamples,
+  onClearSamples,
 }: {
   cultivo: Cultivo | null;
   projectId: string;
@@ -37,7 +43,14 @@ export function CultivoPanel({
   onDose: (zoneId: string, dose: number) => void;
   onExport: () => void;
   onExclude: () => void;
+  samples: SamplePoint[];
+  onSuggestSamples: (perZone: number) => void;
+  onDownloadSamples: (perZone: number, format: "kml" | "gpx") => void;
+  onClearSamples: () => void;
 }) {
+  const [perZone, setPerZone] = useState(3);
+  const sampled = new Set(samples.map((point) => point.zone_id));
+  const unsampled = (cultivo?.doses || []).filter((line) => !sampled.has(line.zone_id));
   const dry = cultivo?.desiccation;
   const flights = cultivo?.flights || [];
   const measured = flights.filter(
@@ -232,6 +245,83 @@ export function CultivoPanel({
               </div>
             )}
           </div>
+        )}
+      </div>
+
+      <div>
+        <div className="text-xs font-medium uppercase tracking-wide text-zinc-300">Muestreo</div>
+        <p className="mt-1 text-[11px] text-zinc-500">
+          Puntos por zona, dentro del lote y fuera de la cabecera, separados entre sí. El KML abre en Google Earth y el GPX en
+          cualquier GPS o app de campo.
+        </p>
+        {!cultivo?.has_lot || !(cultivo?.doses || []).length ? (
+          <p className="mt-2 text-[11px] text-amber-300/90">
+            {!cultivo?.has_lot
+              ? "Marcá o detectá el lote primero: sin lote no hay cabecera que respetar."
+              : "Generá las zonas primero."}
+          </p>
+        ) : (
+          <>
+            <label className="mt-2 flex items-center gap-2 text-[11px] text-zinc-400">
+              <input
+                type="number"
+                min={1}
+                max={10}
+                step={1}
+                value={perZone}
+                onChange={(e) => setPerZone(Math.min(10, Math.max(1, Number(e.target.value) || 1)))}
+                className="w-14 rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-xs"
+              />
+              puntos por zona
+            </label>
+            <div className="mt-2 flex gap-1">
+              <button
+                onClick={() => onSuggestSamples(perZone)}
+                disabled={busy}
+                className="flex-1 rounded-md bg-sky-600 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+              >
+                Ver en el mapa
+              </button>
+              <button
+                onClick={() => onDownloadSamples(perZone, "kml")}
+                className="rounded-md border border-ink-500 px-2 text-xs"
+              >
+                KML
+              </button>
+              <button
+                onClick={() => onDownloadSamples(perZone, "gpx")}
+                className="rounded-md border border-ink-500 px-2 text-xs"
+              >
+                GPX
+              </button>
+            </div>
+            {samples.length > 0 && (
+              <div className="mt-2">
+                <ul className="space-y-0.5 text-[11px] text-zinc-400">
+                  {samples.map((point) => (
+                    <li key={point.name} className="flex items-center gap-1.5">
+                      <span
+                        className="inline-block h-2 w-2 rounded-full ring-1 ring-white"
+                        style={{ backgroundColor: point.color }}
+                      />
+                      <span className="text-zinc-300">{point.name}</span>
+                      <span className="tabular-nums text-zinc-500">
+                        {point.lat.toFixed(6)}, {point.lon.toFixed(6)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {unsampled.length > 0 && (
+                  <p className="mt-1 text-[11px] text-amber-300/90">
+                    Sin lugar fuera de la cabecera: {unsampled.map((line) => line.name).join(", ")}.
+                  </p>
+                )}
+                <button onClick={onClearSamples} className="mt-1 text-[11px] text-zinc-500 underline">
+                  Ocultar puntos
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
 

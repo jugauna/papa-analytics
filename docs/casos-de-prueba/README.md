@@ -12,5 +12,6 @@
 | [TC-08](TC-08-deposito.md) | CU-08 |
 | [TC-09](TC-09-cosido.md) | CU-09 |
 | [TC-10](TC-10-cultivo.md) | CU-10 |
+| [TC-11](TC-11-muestreo.md) | CU-11 |
 
-Los tests automáticos de TC-01, TC-02, TC-04, TC-08 y TC-10 están en `tests/`.
+Los tests automáticos de TC-01, TC-02, TC-04, TC-08, TC-10 y TC-11 están en `tests/`.

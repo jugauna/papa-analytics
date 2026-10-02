@@ -1,4 +1,5 @@
 import json
+import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
@@ -8,7 +9,14 @@ from app.api.deps import get_current_user, get_project, require_editor
 from app.core.config import settings
 from app.core.db import SessionLocal, get_db
 from app.models import Field, Layer, Project, User, Zone
-from app.schemas import CultivoFlight, CultivoOut, DesiccationOut, DoseLine, TaskStartOut
+from app.schemas import (
+    CultivoFlight,
+    CultivoOut,
+    DesiccationOut,
+    DoseLine,
+    SamplePointOut,
+    TaskStartOut,
+)
 from app.services.background import start_task
 from app.services.cog import project_dir
 from app.services.cultivo import (
@@ -24,6 +32,7 @@ from app.services.cultivo import (
 )
 from app.services.flight import as_utc
 from app.services.layers import KIND_FILES, upsert_layer
+from app.services.muestreo import sample_points, to_gpx, to_kml
 from app.services.zonal import dumps
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
@@ -113,6 +122,7 @@ def cultivo_payload(db: Session, project: Project) -> CultivoOut:
         canopy_kind=project.canopy_kind or "",
         flights=[point for point, _ in points],
         series_stale=any(stale for _, stale in points),
+        has_lot=any((zone.role or "") == "boundary" for zone in zones),
         desiccation=DesiccationOut(**raw) if raw else None,
         doses=[
             DoseLine(
@@ -314,4 +324,49 @@ def export_vra(
         payload,
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def _points(db: Session, project: Project, per_zone: int) -> list[dict]:
+    zones = db.query(Zone).filter(Zone.project_id == project.id).all()
+    try:
+        return sample_points(zones, project.buffer_m or 0, per_zone)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _download_name(project: Project, suffix: str) -> str:
+    base = re.sub(r"[^A-Za-z0-9._-]+", "_", project.name).strip("_") or "proyecto"
+    return f"{base}_muestreo.{suffix}"
+
+
+@router.get("/{project_id}/muestreo", response_model=list[SamplePointOut])
+def get_sampling(
+    project_id: str,
+    por_zona: int = Query(3, ge=1, le=10),
+    db: Session = Depends(get_db),
+):
+    return _points(db, get_project(db, project_id), por_zona)
+
+
+@router.get("/{project_id}/muestreo.{fmt}")
+def download_sampling(
+    project_id: str,
+    fmt: str,
+    por_zona: int = Query(3, ge=1, le=10),
+    db: Session = Depends(get_db),
+):
+    writers = {
+        "kml": (to_kml, "application/vnd.google-earth.kml+xml"),
+        "gpx": (to_gpx, "application/gpx+xml"),
+    }
+    if fmt not in writers:
+        raise HTTPException(status_code=404, detail="Formato: kml o gpx")
+    project = get_project(db, project_id)
+    writer, media = writers[fmt]
+    body = writer(f"{project.name} · muestreo", _points(db, project, por_zona))
+    return Response(
+        body,
+        media_type=media,
+        headers={"Content-Disposition": f'attachment; filename="{_download_name(project, fmt)}"'},
     )

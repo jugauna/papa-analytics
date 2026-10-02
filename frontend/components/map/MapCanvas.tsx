@@ -5,7 +5,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { geodesicAreaM2, geodesicCircle, geodesicDistanceM } from "@/lib/api";
 import { tileUrl } from "@/lib/rasterStyle";
-import type { DrawTool, Histogram, Layer, Zone } from "@/lib/types";
+import type { DrawTool, Histogram, Layer, SamplePoint, Zone } from "@/lib/types";
 import { DrawHud, fmtHectares, fmtMeters, openRing, type HudEdge, type HudModel } from "./DrawHud";
 
 type Props = {
@@ -27,6 +27,7 @@ type Props = {
   equalize: boolean;
   histogram: Histogram | null;
   curtain?: number;
+  samples?: SamplePoint[];
 };
 
 const emptyHud: HudModel = {
@@ -57,6 +58,7 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
     equalize,
     histogram,
     curtain = 0.75,
+    samples = [],
   },
   ref,
 ) {
@@ -87,6 +89,8 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
 
   draftRef.current = draftGeom;
   zonesRef.current = zones;
+  const samplesRef = useRef(samples);
+  samplesRef.current = samples;
   selectedRef.current = selectedZoneId;
   onDraftRef.current = onDraft;
   onSelectRef.current = onSelectZone;
@@ -291,6 +295,18 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
         paint: {
           "line-color": ["match", ["get", "role"], "boundary", "#ffffff", "exclusion", "#f97316", "still_green", "#22c55e", ["get", "color"]],
           "line-width": ["match", ["get", "role"], "boundary", 3, 2],
+        },
+      });
+      map.addSource("samples", { type: "geojson", data: samplesFc(samplesRef.current) });
+      map.addLayer({
+        id: "samples",
+        type: "circle",
+        source: "samples",
+        paint: {
+          "circle-radius": 6,
+          "circle-color": ["get", "color"],
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 2,
         },
       });
       map.addSource("draft", { type: "geojson", data: emptyFc() });
@@ -597,6 +613,11 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
   }, [zones, selectedZoneId]);
 
   useEffect(() => {
+    const source = mapRef.current?.getSource("samples") as maplibregl.GeoJSONSource | undefined;
+    source?.setData(samplesFc(samples));
+  }, [samples]);
+
+  useEffect(() => {
     if (!draftGeom) {
       if (toolRef.current === "pan") polyClicks.current = [];
       closedRef.current = false;
@@ -774,5 +795,16 @@ function buildHud(
     edges,
     canConfirm: n >= 3,
     ruler,
+  };
+}
+
+function samplesFc(points: SamplePoint[]): GeoJSON.FeatureCollection {
+  return {
+    type: "FeatureCollection",
+    features: points.map((point) => ({
+      type: "Feature",
+      properties: { name: point.name, color: point.color },
+      geometry: { type: "Point", coordinates: [point.lon, point.lat] },
+    })),
   };
 }

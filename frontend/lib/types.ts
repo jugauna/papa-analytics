@@ -157,6 +157,16 @@ export type Cultivo = {
   doses: { zone_id: string; name: string; area_ha: number; dose?: number | null; total: number }[];
   dose_total: number;
   series_stale?: boolean;
+  has_lot?: boolean;
+};
+
+export type SamplePoint = {
+  name: string;
+  zone_id: string;
+  zone: string;
+  color: string;
+  lon: number;
+  lat: number;
 };
 
 export type DrawTool = "pan" | "polygon" | "rectangle" | "circle";

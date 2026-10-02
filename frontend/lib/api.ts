@@ -1,6 +1,7 @@
 import type {
   AuthUser,
   Cultivo,
+  SamplePoint,
   Histogram,
   DepositoFile,
   DepositoFlight,
@@ -304,6 +305,18 @@ export const api = {
       parse<{ id: string; status: string }>,
     );
     return waitTask<Cultivo>(projectId, task.id);
+  },
+
+  samplePoints: (projectId: string, perZone: number) =>
+    req(`/api/projects/${projectId}/muestreo?por_zona=${perZone}`).then(parse<SamplePoint[]>),
+
+  sampleFile: async (projectId: string, perZone: number, format: "kml" | "gpx") => {
+    const res = await req(`/api/projects/${projectId}/muestreo.${format}?por_zona=${perZone}`);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.detail || "No se pudieron armar los puntos");
+    }
+    return res.blob();
   },
 
   measureCanopy: (projectId: string) =>

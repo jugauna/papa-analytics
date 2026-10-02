@@ -304,6 +304,16 @@ class CultivoOut(BaseModel):
     doses: list[DoseLine] = Field(default_factory=list)
     dose_total: float = 0
     series_stale: bool = False
+    has_lot: bool = False
+
+
+class SamplePointOut(BaseModel):
+    name: str
+    zone_id: str
+    zone: str
+    color: str
+    lon: float
+    lat: float
 
 
 class ReportRequest(BaseModel):

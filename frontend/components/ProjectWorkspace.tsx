@@ -17,6 +17,7 @@ import type {
   Zone,
   ZoneStats,
   Cultivo,
+  SamplePoint,
 } from "@/lib/types";
 import { formatElapsed, jobElapsedSeconds } from "@/lib/time";
 import { AppHeader } from "./AppHeader";
@@ -49,6 +50,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [indexStartedAt, setIndexStartedAt] = useState<number | null>(null);
   const [cultivo, setCultivo] = useState<Cultivo | null>(null);
   const [curtain, setCurtain] = useState(0.75);
+  const [samples, setSamples] = useState<SamplePoint[]>([]);
   const [tab, setTab] = useState<"visual" | "anotaciones" | "info" | "reporte" | "cultivo">("visual");
   const [tool, setTool] = useState<DrawTool>("pan");
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
@@ -470,6 +472,33 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     }
   }
 
+  async function suggestSamples(perZone: number) {
+    setBusy("Buscando puntos de muestreo…");
+    setError("");
+    try {
+      setSamples(await api.samplePoints(projectId, perZone));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudieron armar los puntos");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function downloadSamples(perZone: number, format: "kml" | "gpx") {
+    setError("");
+    try {
+      const blob = await api.sampleFile(projectId, perZone, format);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${project?.name || "lote"}_muestreo.${format}`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudieron bajar los puntos");
+    }
+  }
+
   function startExclusion() {
     setDraftRole("exclusion");
     setDraftName("EXCLUSIÓN");
@@ -805,6 +834,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
             equalize={equalize}
             histogram={histogram}
             curtain={curtain}
+            samples={samples}
           />
           {!layerByKind.orthomosaic && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
@@ -918,6 +948,10 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
               onCompare={compareFlight}
               onDose={saveDose}
               onExport={exportVra}
+              samples={samples}
+              onSuggestSamples={suggestSamples}
+              onDownloadSamples={downloadSamples}
+              onClearSamples={() => setSamples([])}
               onExclude={startExclusion}
             />
           }
