@@ -178,8 +178,9 @@ def list_layers(
     return [layer_out(layer, _titiler_public(titiler)) for layer in project.layers]
 
 
+# Sin async: la copia y el paso a COG de un GeoTIFF grande corren en un hilo aparte.
 @router.post("/{project_id}/rasters", response_model=LayerOut)
-async def upload_raster(
+def upload_raster(
     project_id: str,
     kind: str = Form("orthomosaic"),
     file: UploadFile = File(...),

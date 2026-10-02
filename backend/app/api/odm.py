@@ -134,8 +134,9 @@ def get_job(project_id: str, job_id: str, db: Session = Depends(get_db)):
     return _job_out(job)
 
 
+# Sin async: copiar fotos y abrir el ZIP corre en un hilo aparte.
 @router.post("/jobs/{project_id}", response_model=OdmJobOut)
-async def create_job(
+def create_job(
     project_id: str,
     preset: str = Form("notebook"),
     sensor: str = Form("rgb"),

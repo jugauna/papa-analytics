@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from shutil import rmtree
+from shutil import copyfileobj, rmtree
+from typing import BinaryIO
 
 from app.core.config import settings
 from app.services.odm import IMAGE_EXTS, count_by_sensor
@@ -12,6 +14,7 @@ FLIGHT_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{1,79}$")
 DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 ALLOWED_EXTS = IMAGE_EXTS | {".mrk", ".txt", ".json", ".csv"}
 MAX_FILE_BYTES = 90 * 1024 * 1024
+CHUNK_BYTES = 1024 * 1024
 
 
 def flights_root() -> Path:
@@ -112,16 +115,27 @@ def list_flight_files(name: str) -> dict:
     return {"flight": flight_summary(path), "files": files}
 
 
-def save_flight_file(name: str, filename: str, payload: bytes, overwrite: bool = False) -> dict:
-    if len(payload) > MAX_FILE_BYTES:
+def save_flight_file(name: str, filename: str, source: BinaryIO, overwrite: bool = False) -> dict:
+    """Copia la foto por partes. Nunca entera en memoria."""
+    source.seek(0, os.SEEK_END)
+    size = source.tell()
+    source.seek(0)
+    if size > MAX_FILE_BYTES:
         raise ValueError("El archivo supera 90 MB. Subilo suelto, no en ZIP.")
     path = resolve_flight(name)
     if not path.is_dir():
         raise FileNotFoundError(f"No existe el vuelo {name}")
     dest = path / safe_filename(filename)
-    if dest.exists() and dest.stat().st_size == len(payload) and not overwrite:
+    if dest.exists() and dest.stat().st_size == size and not overwrite:
         return {"name": dest.name, "bytes": dest.stat().st_size, "skipped": True}
-    dest.write_bytes(payload)
+    # Se escribe aparte y se renombra: un corte a mitad no deja una foto trunca con el nombre final.
+    partial = path / f".{dest.name}.part"
+    try:
+        with partial.open("wb") as out:
+            copyfileobj(source, out, CHUNK_BYTES)
+        os.replace(partial, dest)
+    finally:
+        partial.unlink(missing_ok=True)
     return {"name": dest.name, "bytes": dest.stat().st_size, "skipped": False}
 
 

@@ -1,0 +1,15 @@
+# TC-10 Cultivo
+
+Comprueba CU-10.
+
+1. En un vuelo con lote, poner 10 m de margen. Resultado: el histograma y la canopia cambian, y el margen no entra en las zonas nuevas.
+2. Dibujar un polígono de exclusión dentro del lote y volver a medir la canopia. Resultado: la canopia cambia y las zonas nuevas dejan afuera la exclusión.
+3. Poner un margen mayor que medio lote. Resultado: avisa que el margen se come el lote y no calcula.
+4. Sin NDVI ni VARI, medir la canopia. Resultado: pide generar uno de los dos.
+5. Con NDVI, medir la canopia. Resultado: muestra el porcentaje y dice que se midió con NDVI. Con solo VARI, dice VARI.
+6. Asignar el mismo nombre de lote a dos vuelos con NDVI. Resultado: los dos aparecen en la lista de fechas del panel.
+7. Comparar los dos vuelos con NDVI. Resultado: aparece la capa de diferencia, verde donde ganó vigor y rojo donde perdió.
+8. Abrir un vuelo de otro lote. Resultado: no aparece entre las fechas para comparar.
+9. Comparar con NDRE. Resultado: muestra la caída de NDRE y la zona "Sigue verde" con sus hectáreas.
+10. Cargar dosis en las zonas de clase. Resultado: el total es la suma de dosis × hectáreas de cada zona.
+11. Exportar el Shapefile de dosis. Resultado: baja un ZIP con `.shp`, `.shx`, `.dbf` y `.prj`, y la columna `DOSIS` coincide con la pantalla.

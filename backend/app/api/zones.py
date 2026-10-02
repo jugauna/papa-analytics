@@ -93,14 +93,14 @@ def create_zone(
 
 
 @router.post("/{project_id}/zones/import", response_model=ZoneOut)
-async def import_boundary(
+def import_boundary(
     project_id: str,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     _: User = Depends(require_editor),
 ):
     project = get_project(db, project_id)
-    raw = await file.read()
+    raw = file.file.read()
     try:
         geom = parse_uploaded_geometry(raw, file.filename or "")
     except Exception as exc:

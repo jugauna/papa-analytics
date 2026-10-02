@@ -45,16 +45,16 @@ def get_flight(name: str):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
+# Rutas sin async: FastAPI las corre en un hilo aparte y la copia no frena al resto de la app.
 @router.post("/vuelos/{name}/archivos", response_model=DepositoFileOut)
-async def upload_file(
+def upload_file(
     name: str,
     file: UploadFile = File(...),
     overwrite: bool = Form(False),
     _: User = Depends(require_editor),
 ):
-    raw = await file.read()
     try:
-        saved = save_flight_file(name, file.filename or "archivo", raw, overwrite=overwrite)
+        saved = save_flight_file(name, file.filename or "archivo", file.file, overwrite=overwrite)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
