@@ -79,6 +79,8 @@ class Project(Base):
     canopy_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
     canopy_kind: Mapped[str] = mapped_column(String(16), default="")
     desiccation_json: Mapped[str] = mapped_column(Text, default="")
+    # Promedio de NDVI y VARI en el lote, por índice, con la huella del raster y del recorte.
+    index_json: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 

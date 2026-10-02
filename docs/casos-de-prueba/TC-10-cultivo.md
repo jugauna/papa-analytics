@@ -13,3 +13,6 @@ Comprueba CU-10.
 9. Comparar con NDRE. Resultado: muestra la caída de NDRE y la zona "Sigue verde" con sus hectáreas.
 10. Cargar dosis en las zonas de clase. Resultado: el total es la suma de dosis × hectáreas de cada zona.
 11. Exportar el Shapefile de dosis. Resultado: baja un ZIP con `.shp`, `.shx`, `.dbf` y `.prj`, y la columna `DOSIS` coincide con la pantalla.
+12. Con dos vuelos fechados del mismo lote y VARI generado en los dos, tocar "Actualizar curva". Resultado: aparecen los gráficos de canopia y VARI medio con un punto por fecha, y el vuelo abierto en blanco.
+13. Cambiar el margen de uno de esos vuelos. Resultado: vuelve a aparecer "Actualizar curva", y al tocarlo cambia el punto de ese vuelo.
+14. Entrar como visor. Resultado: ve la curva y no ve el botón.

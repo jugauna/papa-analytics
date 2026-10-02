@@ -2,6 +2,11 @@
 
 import type { Cultivo } from "@/lib/types";
 
+import { LotCurve } from "./LotCurve";
+
+const pct = (v: number) => `${v.toFixed(0)} %`;
+const idx = (v: number) => v.toFixed(2);
+
 export function CultivoPanel({
   projectId,
   cultivo,
@@ -12,6 +17,7 @@ export function CultivoPanel({
   onBuffer,
   onField,
   onCanopy,
+  onSeries,
   onCompare,
   onDose,
   onExport,
@@ -26,12 +32,17 @@ export function CultivoPanel({
   onBuffer: (meters: number) => void;
   onField: (name: string) => void;
   onCanopy: () => void;
+  onSeries: () => void;
   onCompare: (otherId: string, kind: "ndvi" | "ndre") => void;
   onDose: (zoneId: string, dose: number) => void;
   onExport: () => void;
   onExclude: () => void;
 }) {
   const dry = cultivo?.desiccation;
+  const flights = cultivo?.flights || [];
+  const measured = flights.filter(
+    (f) => f.canopy_pct != null || f.ndvi_mean != null || f.vari_mean != null,
+  ).length;
   return (
     <div className="space-y-4">
       <div>
@@ -59,16 +70,57 @@ export function CultivoPanel({
           </form>
         )}
         <ul className="mt-2 space-y-1 text-[11px] text-zinc-400">
-          {(cultivo?.flights || []).map((flight) => (
-            <li key={flight.id}>
+          {flights.map((flight) => (
+            <li key={flight.id} className={flight.id === projectId ? "text-zinc-200" : undefined}>
               {flight.name}
               {flight.flight_started_at
                 ? ` · ${new Date(flight.flight_started_at).toLocaleDateString("es-AR")}`
+                : " · sin fecha"}
+              {flight.canopy_pct != null ? ` · canopia ${pct(flight.canopy_pct)}` : ""}
+              {flight.ndvi_mean != null ? ` · NDVI ${idx(flight.ndvi_mean)}` : ""}
+              {flight.vari_mean != null ? ` · VARI ${idx(flight.vari_mean)}` : ""}
+              {!flight.has_lot && (flight.ndvi_mean != null || flight.vari_mean != null)
+                ? " · sin lote, toda la imagen"
                 : ""}
-              {flight.canopy_pct != null ? ` · canopia ${flight.canopy_pct.toFixed(0)} %` : ""}
             </li>
           ))}
         </ul>
+        <LotCurve
+          title="Canopia"
+          flights={flights}
+          currentId={projectId}
+          value={(f) => f.canopy_pct}
+          format={pct}
+          domain={[0, 100]}
+        />
+        <LotCurve
+          title="NDVI medio del lote"
+          flights={flights}
+          currentId={projectId}
+          value={(f) => f.ndvi_mean}
+          format={idx}
+        />
+        <LotCurve
+          title="VARI medio del lote"
+          flights={flights}
+          currentId={projectId}
+          value={(f) => f.vari_mean}
+          format={idx}
+        />
+        {flights.length > 0 && measured < 2 && (
+          <p className="mt-2 text-[11px] text-zinc-500">
+            La curva aparece con dos vuelos fechados y medidos.
+          </p>
+        )}
+        {canEdit && cultivo?.series_stale && (
+          <button
+            onClick={onSeries}
+            disabled={busy}
+            className="mt-2 w-full rounded-md border border-ink-500 py-1.5 text-xs disabled:opacity-50"
+          >
+            Actualizar curva
+          </button>
+        )}
       </div>
 
       <div>

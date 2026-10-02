@@ -268,6 +268,9 @@ class CultivoFlight(BaseModel):
     flight_started_at: datetime | None = None
     canopy_pct: float | None = None
     canopy_kind: str = ""
+    ndvi_mean: float | None = None
+    vari_mean: float | None = None
+    has_lot: bool = False
 
 
 class DesiccationOut(BaseModel):
@@ -300,6 +303,7 @@ class CultivoOut(BaseModel):
     desiccation: DesiccationOut | None = None
     doses: list[DoseLine] = Field(default_factory=list)
     dose_total: float = 0
+    series_stale: bool = False
 
 
 class ReportRequest(BaseModel):

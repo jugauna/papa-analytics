@@ -414,6 +414,18 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     }
   }
 
+  async function refreshSeries() {
+    setBusy("Armando la curva del lote…");
+    setError("");
+    try {
+      setCultivo(await api.refreshSeries(projectId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo armar la curva");
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function compareFlight(otherId: string, kind: "ndvi" | "ndre") {
     setBusy(kind === "ndre" ? "Comparando NDRE…" : "Comparando NDVI…");
     setError("");
@@ -902,6 +914,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
               onBuffer={saveBuffer}
               onField={saveFieldName}
               onCanopy={measureCanopy}
+              onSeries={refreshSeries}
               onCompare={compareFlight}
               onDose={saveDose}
               onExport={exportVra}

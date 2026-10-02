@@ -131,6 +131,9 @@ export type CultivoFlight = {
   flight_started_at?: string | null;
   canopy_pct?: number | null;
   canopy_kind?: string;
+  ndvi_mean?: number | null;
+  vari_mean?: number | null;
+  has_lot?: boolean;
 };
 
 export type Cultivo = {
@@ -153,6 +156,7 @@ export type Cultivo = {
   } | null;
   doses: { zone_id: string; name: string; area_ha: number; dose?: number | null; total: number }[];
   dose_total: number;
+  series_stale?: boolean;
 };
 
 export type DrawTool = "pan" | "polygon" | "rectangle" | "circle";

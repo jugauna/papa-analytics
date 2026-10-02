@@ -9,3 +9,5 @@ Varios vuelos comparten un nombre de lote. Entre dos fechas se puede armar la di
 La desecación compara NDRE. La caída es el promedio anterior menos el nuevo. Sigue verde es el follaje que todavía está en 0,2 o más.
 
 Cada zona de clase acepta una dosis por hectárea. El total es la suma. Se exporta un Shapefile con esa columna.
+
+La curva del lote muestra, por fecha de vuelo, la canopia y el promedio de NDVI y VARI dentro del lote efectivo de cada vuelo, suelo incluido. Un vuelo sin polígono de lote promedia toda la imagen y lo dice. Si cambia el índice, el lote, el margen o una exclusión, el panel ofrece "Actualizar curva"; el editor la recalcula en segundo plano y de paso mide la canopia que falte.

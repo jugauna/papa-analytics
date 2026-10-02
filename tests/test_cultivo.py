@@ -1,11 +1,11 @@
-"""TC-10: lote efectivo y dosis."""
+"""TC-10: lote efectivo, dosis y curva del lote."""
 
 import json
 
 import pytest
 
 from app.models import Zone
-from app.services.cultivo import analysis_geometry, dose_total
+from app.services.cultivo import analysis_geometry, dose_total, index_mean, series_key
 from app.services.zonal import area_from_geojson
 
 # Cuadrado de unos 111 m de lado cerca de Balcarce.
@@ -60,3 +60,41 @@ def test_la_dosis_total_suma_solo_las_zonas_de_clase():
         _zone("annotation", LOTE, dose=999, area_ha=1.0),
     ]
     assert dose_total(zones) == pytest.approx(275.0)
+
+
+@pytest.fixture
+def indice(tmp_path):
+    """NDVI de 100 x 100 en WGS84 sobre LOTE: mitad oeste 0,2 y mitad este 0,8."""
+    import numpy as np
+    import rasterio
+    from rasterio.transform import from_bounds
+
+    data = np.full((100, 100), 0.2, dtype="float32")
+    data[:, 50:] = 0.8
+    path = tmp_path / "ndvi_cog.tif"
+    with rasterio.open(
+        path, "w", driver="GTiff", width=100, height=100, count=1, dtype="float32",
+        crs="EPSG:4326", transform=from_bounds(-58.3, -37.8, -58.299, -37.799, 100, 100),
+    ) as dst:
+        dst.write(data, 1)
+    return path
+
+
+def test_el_promedio_usa_todo_el_raster_sin_lote(indice):
+    assert index_mean(indice, None) == pytest.approx(0.5, abs=0.01)
+
+
+def test_el_promedio_respeta_el_lote(indice):
+    este = {
+        "type": "Polygon",
+        "coordinates": [[[-58.2995, -37.8], [-58.299, -37.8], [-58.299, -37.799], [-58.2995, -37.799], [-58.2995, -37.8]]],
+    }
+    assert index_mean(indice, este) == pytest.approx(0.8, abs=0.01)
+
+
+def test_la_huella_cambia_con_el_lote_y_con_el_indice():
+    base = series_key("/data/p/ndvi_cog.tif", 1000, LOTE)
+    assert base == series_key("/data/p/ndvi_cog.tif", 1000, LOTE)
+    assert base != series_key("/data/p/ndvi_cog.tif", 1001, LOTE)
+    assert base != series_key("/data/p/ndvi_cog.tif", 1000, HUECO)
+    assert base != series_key("/data/p/ndvi_cog.tif", 1000, None)

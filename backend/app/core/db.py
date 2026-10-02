@@ -53,6 +53,7 @@ def _migrate_cultivo() -> None:
                 "canopy_pct": "FLOAT",
                 "canopy_kind": "VARCHAR(16) DEFAULT ''",
                 "desiccation_json": "TEXT DEFAULT ''",
+                "index_json": "TEXT DEFAULT ''",
             }
             for name, decl in additions.items():
                 if name not in cols:

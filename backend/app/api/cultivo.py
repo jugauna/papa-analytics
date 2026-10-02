@@ -6,9 +6,10 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_project, require_editor
 from app.core.config import settings
-from app.core.db import get_db
+from app.core.db import SessionLocal, get_db
 from app.models import Field, Layer, Project, User, Zone
-from app.schemas import CultivoFlight, CultivoOut, DesiccationOut, DoseLine
+from app.schemas import CultivoFlight, CultivoOut, DesiccationOut, DoseLine, TaskStartOut
+from app.services.background import start_task
 from app.services.cog import project_dir
 from app.services.cultivo import (
     analysis_geometry,
@@ -16,6 +17,8 @@ from app.services.cultivo import (
     desiccation,
     dose_total,
     field_label,
+    index_mean,
+    series_key,
     vra_zip,
     write_difference,
 )
@@ -34,16 +37,66 @@ def clip_for(db: Session, project: Project) -> dict | None:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+SERIES_KINDS = ("ndvi", "vari")
+
+
+def _flight_clip(flight: Project) -> tuple[dict | None, bool]:
+    """Lote efectivo del vuelo. False si el margen o las exclusiones lo dejan vacío."""
+    try:
+        return analysis_geometry(list(flight.zones), flight.buffer_m or 0), True
+    except ValueError:
+        return None, False
+
+
+def _index_cache(flight: Project) -> dict:
+    try:
+        data = json.loads(flight.index_json or "{}")
+    except json.JSONDecodeError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _flight_point(flight: Project) -> tuple[CultivoFlight, bool]:
+    """El punto de la curva y si le falta recalcular algún promedio."""
+    clip, ok = _flight_clip(flight)
+    cache = _index_cache(flight)
+    means: dict[str, float | None] = {}
+    stale = False
+    for kind in SERIES_KINDS:
+        layer = _layer(flight, kind)
+        entry = cache.get(kind) or {}
+        if layer is None or not ok:
+            means[kind] = None
+            continue
+        if entry.get("key") == series_key(layer.cog_path, layer.file_bytes or 0, clip):
+            means[kind] = entry.get("mean")
+        else:
+            means[kind] = None
+            stale = True
+    point = CultivoFlight(
+        id=flight.id,
+        name=flight.name,
+        flight_started_at=as_utc(flight.flight_started_at),
+        canopy_pct=flight.canopy_pct,
+        canopy_kind=flight.canopy_kind or "",
+        ndvi_mean=means["ndvi"],
+        vari_mean=means["vari"],
+        has_lot=clip is not None,
+    )
+    return point, stale
+
+
+def _field_flights(db: Session, project: Project) -> list[Project]:
+    if not project.field_id:
+        return []
+    flights = db.query(Project).filter(Project.field_id == project.field_id).all()
+    flights.sort(key=lambda item: as_utc(item.flight_started_at) or as_utc(item.created_at))
+    return flights
+
+
 def cultivo_payload(db: Session, project: Project) -> CultivoOut:
     field = db.get(Field, project.field_id) if project.field_id else None
-    flights: list[Project] = []
-    if project.field_id:
-        flights = (
-            db.query(Project)
-            .filter(Project.field_id == project.field_id)
-            .all()
-        )
-        flights.sort(key=lambda item: item.flight_started_at or item.created_at)
+    points = [_flight_point(item) for item in _field_flights(db, project)]
     zones = list(project.zones) if project.zones else db.query(Zone).filter(Zone.project_id == project.id).all()
     classes = [zone for zone in zones if (zone.role or "") == "vari_class"]
     raw = {}
@@ -58,16 +111,8 @@ def cultivo_payload(db: Session, project: Project) -> CultivoOut:
         field_name=field.name if field else "",
         canopy_pct=project.canopy_pct,
         canopy_kind=project.canopy_kind or "",
-        flights=[
-            CultivoFlight(
-                id=item.id,
-                name=item.name,
-                flight_started_at=as_utc(item.flight_started_at),
-                canopy_pct=item.canopy_pct,
-                canopy_kind=item.canopy_kind or "",
-            )
-            for item in flights
-        ],
+        flights=[point for point, _ in points],
+        series_stale=any(stale for _, stale in points),
         desiccation=DesiccationOut(**raw) if raw else None,
         doses=[
             DoseLine(
@@ -126,6 +171,59 @@ def measure_canopy(
     db.commit()
     db.refresh(project)
     return cultivo_payload(db, project)
+
+
+def refresh_series(project_id: str) -> dict:
+    """Completa el promedio de NDVI y VARI, y la canopia que falte, en cada vuelo del lote."""
+    db = SessionLocal()
+    try:
+        project = get_project(db, project_id)
+        for flight in _field_flights(db, project):
+            clip, ok = _flight_clip(flight)
+            if not ok:
+                continue
+            cache = _index_cache(flight)
+            for kind in SERIES_KINDS:
+                layer = _layer(flight, kind)
+                if layer is None:
+                    cache.pop(kind, None)
+                    continue
+                key = series_key(layer.cog_path, layer.file_bytes or 0, clip)
+                if (cache.get(kind) or {}).get("key") == key:
+                    continue
+                try:
+                    mean = index_mean(layer.cog_path, clip)
+                except (ValueError, OSError):
+                    # El lote no pisa el raster: queda sin punto y no se vuelve a intentar.
+                    mean = None
+                cache[kind] = {"key": key, "mean": mean}
+            flight.index_json = json.dumps(cache)
+            canopy_kind = next((k for k in ("ndvi", "vari") if _layer(flight, k)), "")
+            if flight.canopy_pct is None and canopy_kind:
+                try:
+                    flight.canopy_pct = canopy_percent(_layer(flight, canopy_kind).cog_path, canopy_kind, clip)
+                    flight.canopy_kind = canopy_kind
+                except (ValueError, OSError):
+                    pass
+            db.commit()
+        db.refresh(project)
+        return cultivo_payload(db, project).model_dump(mode="json")
+    finally:
+        db.close()
+
+
+@router.post("/{project_id}/series", response_model=TaskStartOut)
+def update_series(
+    project_id: str,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_editor),
+):
+    project = get_project(db, project_id)
+    if not project.field_id:
+        raise HTTPException(status_code=400, detail="Poné un nombre de lote para armar la curva")
+    project_id = project.id
+    task = start_task(project_id, lambda: refresh_series(project_id))
+    return TaskStartOut(id=task.id, status=task.status)
 
 
 @router.post("/{project_id}/compare", response_model=CultivoOut)

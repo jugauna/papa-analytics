@@ -299,6 +299,13 @@ export const api = {
 
   cultivo: (projectId: string) => req(`/api/projects/${projectId}/cultivo`).then(parse<Cultivo>),
 
+  refreshSeries: async (projectId: string) => {
+    const task = await req(`/api/projects/${projectId}/series`, { method: "POST" }).then(
+      parse<{ id: string; status: string }>,
+    );
+    return waitTask<Cultivo>(projectId, task.id);
+  },
+
   measureCanopy: (projectId: string) =>
     req(`/api/projects/${projectId}/canopy`, { method: "POST" }).then(parse<Cultivo>),
 

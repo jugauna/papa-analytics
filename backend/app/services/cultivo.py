@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import zipfile
@@ -70,6 +71,22 @@ def canopy_percent(path: str | Path, kind: str, clip: dict | None) -> float:
         raise ValueError("No hay píxeles del lote para medir la canopia")
     veg = int((valid & (data >= soil)).sum())
     return float(veg / total * 100.0)
+
+
+def index_mean(path: str | Path, clip: dict | None) -> float:
+    """Promedio del índice en el lote efectivo, suelo incluido."""
+    with rasterio.open(path) as src:
+        data, tfm, _, _ = _read_sample(src)
+        valid = clip_mask(src, data, tfm, clip)
+    if not valid.any():
+        raise ValueError("No hay píxeles del lote para el promedio")
+    return float(data[valid].mean())
+
+
+def series_key(cog_path: str, file_bytes: int, clip: dict | None) -> str:
+    """Cambia si se regenera el índice o si cambian el lote, el margen o las exclusiones."""
+    raw = json.dumps({"path": cog_path, "bytes": file_bytes, "clip": clip}, sort_keys=True)
+    return hashlib.sha1(raw.encode()).hexdigest()[:16]
 
 
 def _aligned_pair(newer_path: str, older_path: str, clip: dict | None):
