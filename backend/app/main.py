@@ -13,6 +13,7 @@ from app.api.zones import router as zones_router
 from app.core.config import settings
 from app.core.db import SessionLocal, init_db
 from app.services.auth import session_user, verify_file_token
+from app.services.backup import start_backups
 from app.services.odm import odm_available
 from app.services.odm_worker import resume_active_jobs
 
@@ -57,6 +58,7 @@ def on_startup() -> None:
     settings.incoming_dir.mkdir(parents=True, exist_ok=True)
     (settings.data_dir / "mosaicos").mkdir(parents=True, exist_ok=True)
     resume_active_jobs()
+    start_backups()
 
 
 @app.get("/health")

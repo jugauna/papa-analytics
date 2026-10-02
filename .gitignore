@@ -3,6 +3,7 @@ data/*
 !data/incoming/
 data/incoming/*
 !data/incoming/.gitkeep
+backups/
 Datos crudos/
 info_PIX4Dfields/
 *.pdf

@@ -7,6 +7,7 @@ services:
       - "127.0.0.1:8000:8000"
     volumes:
       - ./data:/data
+      - ./backups:/backups
     environment:
       DATA_DIR: /data
       DATABASE_URL: sqlite:////data/papa.db
@@ -21,6 +22,8 @@ services:
       SESSION_DAYS: ${SESSION_DAYS:-14}
       SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-60}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      BACKUP_EVERY_HOURS: ${BACKUP_EVERY_HOURS:-24}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
       interval: 20s

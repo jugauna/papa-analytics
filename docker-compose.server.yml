@@ -9,3 +9,4 @@ services:
       - /mnt/vuelos/crudo:/data/incoming
       - /mnt/vuelos/mosaicos:/data/mosaicos
       - /mnt/vuelos/proyectos:/data/projects
+      - /mnt/vuelos/backups:/backups

@@ -32,6 +32,8 @@ En internet (Ubuntu + Cloudflare): el frontend escucha solo en `127.0.0.1:3000`.
 
 **Depósito:** el analista remoto sube fotos sueltas (no ZIP) en `/deposito`. En el Ubuntu el tera está en `/mnt/vuelos` (Samba `\\192.168.0.206\vuelos` → `P:\`). Crudo en `P:\crudo`, mosaicos de proyectos en `P:\proyectos`.
 
+**Copia de la base:** el backend copia `papa.db` una vez por día a `/mnt/vuelos/backups` (en esta PC, `backups/`) y guarda las últimas 14. Para volver a una copia: `docker compose stop backend`, reemplazar `data/papa.db` por la copia y `docker compose start backend`.
+
 **Cosida:** una sola app (https://papa-analytics.jugauna.com). NodeODM corre en la Yoga (`docker compose --profile odm up -d`, puerto 3001 en LAN). En el Ubuntu, `.env` con `NODEODM_URL=http://<IP-YOGA>:3001`. Si la notebook está apagada, el botón queda en “Motor Yoga apagado”.
 
 En esta PC: [http://localhost:3000](http://localhost:3000). El puerto 3000 no queda abierto a la LAN.
