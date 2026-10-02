@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     session_online_seconds: int = 120
     cookie_secure: bool = False
     cookie_name: str = "papa_session"
-    # Fuera de data_dir: /files publica esa carpeta.
+    # Fuera de data_dir, en otro disco.
     backup_dir: Path = Path("/backups")
     backup_keep: int = 14
     backup_every_hours: float = 24

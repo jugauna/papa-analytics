@@ -79,4 +79,5 @@ app.include_router(zones_router, prefix="/api/projects", tags=["zones"])
 app.include_router(odm_router, prefix="/api/odm", tags=["odm"])
 app.include_router(deposito_router, prefix="/api/deposito", tags=["deposito"])
 
-app.mount("/files", StaticFiles(directory=str(settings.data_dir)), name="files")
+# Solo los rasters de los proyectos. La base, los informes y las fotos crudas no se publican.
+app.mount("/files/projects", StaticFiles(directory=str(settings.projects_dir)), name="files")

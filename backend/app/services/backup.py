@@ -1,7 +1,7 @@
 """Copia diaria de la base.
 
 Los rasters se rearman desde el disco compartido; la base no. En el Ubuntu `/backups`
-es `/mnt/vuelos/backups`. Queda fuera de `/data` porque `/files` publica esa carpeta.
+es `/mnt/vuelos/backups`, fuera de `/data`.
 """
 
 from __future__ import annotations
