@@ -171,7 +171,7 @@ def desiccation(newer_path: str, older_path: str, clip: dict | None) -> dict:
     }
 
 
-def vra_zip(zones: list[Zone]) -> bytes:
+def vra_zip(zones: list[Zone], price: float | None = None) -> bytes:
     import tempfile
 
     classes = [zone for zone in zones if (zone.role or "") == "vari_class"]
@@ -184,6 +184,7 @@ def vra_zip(zones: list[Zone]) -> bytes:
         writer.field("HA", "N", size=12, decimal=3)
         writer.field("DOSIS", "N", size=12, decimal=2)
         writer.field("TOTAL", "N", size=12, decimal=2)
+        writer.field("COSTO", "N", size=14, decimal=2)
         for zone in classes:
             geom = to_shape(as_geometry(json.loads(zone.geojson)))
             polygons = [geom] if geom.geom_type == "Polygon" else list(getattr(geom, "geoms", []))
@@ -196,7 +197,9 @@ def vra_zip(zones: list[Zone]) -> bytes:
                 continue
             writer.poly(parts)
             dose = float(zone.dose or 0)
-            writer.record(zone.name[:40], round(zone.area_ha, 3), dose, round(dose * zone.area_ha, 2))
+            total = dose * zone.area_ha
+            cost = round(total * price, 2) if price is not None else None
+            writer.record(zone.name[:40], round(zone.area_ha, 3), dose, round(total, 2), cost)
         writer.close()
         Path(path).with_suffix(".prj").write_text(WGS84_PRJ, encoding="ascii")
         pack = io.BytesIO()
@@ -206,10 +209,23 @@ def vra_zip(zones: list[Zone]) -> bytes:
         return pack.getvalue()
 
 
+DOSE_UNITS = ("kg", "L")
+
+
 def dose_total(zones: list[Zone]) -> float:
     return float(
         sum((zone.dose or 0) * zone.area_ha for zone in zones if (zone.role or "") == "vari_class")
     )
+
+
+def dose_cost(zones: list[Zone], price: float | None) -> tuple[float | None, float | None]:
+    """Costo de la prescripción y costo por hectárea de las zonas de clase."""
+    if price is None:
+        return None, None
+    classes = [zone for zone in zones if (zone.role or "") == "vari_class"]
+    total = dose_total(classes) * price
+    area = sum(zone.area_ha for zone in classes)
+    return total, (total / area if area > 0 else None)
 
 
 def field_label(kind: str) -> str:

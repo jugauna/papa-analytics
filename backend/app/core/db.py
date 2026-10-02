@@ -54,6 +54,9 @@ def _migrate_cultivo() -> None:
                 "canopy_kind": "VARCHAR(16) DEFAULT ''",
                 "desiccation_json": "TEXT DEFAULT ''",
                 "index_json": "TEXT DEFAULT ''",
+                "dose_product": "VARCHAR(80) DEFAULT ''",
+                "dose_unit": "VARCHAR(8) DEFAULT 'kg'",
+                "dose_price": "FLOAT",
             }
             for name, decl in additions.items():
                 if name not in cols:

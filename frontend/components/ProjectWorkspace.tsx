@@ -80,6 +80,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [stats, setStats] = useState<Record<string, ZoneStats>>({});
   const [notes, setNotes] = useState("");
   const [weatherSky, setWeatherSky] = useState("");
+  const [reportSamples, setReportSamples] = useState(0);
   const [showIndex, setShowIndex] = useState(false);
   const [showFlight, setShowFlight] = useState(false);
   const [wantVari, setWantVari] = useState(true);
@@ -394,6 +395,16 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     }
   }
 
+  async function saveDoseProduct(data: { dose_product: string; dose_unit: "kg" | "L"; dose_price: number | null }) {
+    setError("");
+    try {
+      await api.updateProject(projectId, data);
+      setCultivo(await api.cultivo(projectId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo guardar el producto");
+    }
+  }
+
   async function saveBuffer(meters: number) {
     setError("");
     try {
@@ -646,6 +657,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
         index_kind: activeKind || "",
         colormap,
         weather_sky: weatherSky,
+        samples_per_zone: reportSamples,
       });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -920,6 +932,8 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
           draftRadius={tool === "circle" ? draftRadius : 0}
           weatherSky={weatherSky}
           setWeatherSky={setWeatherSky}
+          reportSamples={reportSamples}
+          setReportSamples={setReportSamples}
           onSaveDraft={saveDraft}
           onSaveLote={saveLote}
           onCancelDraft={() => {
@@ -947,6 +961,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
               onSeries={refreshSeries}
               onCompare={compareFlight}
               onDose={saveDose}
+              onDoseProduct={saveDoseProduct}
               onExport={exportVra}
               samples={samples}
               onSuggestSamples={suggestSamples}

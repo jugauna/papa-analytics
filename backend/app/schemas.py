@@ -61,6 +61,9 @@ class ProjectUpdate(BaseModel):
     weather_sky: str | None = None
     buffer_m: float | None = None
     field_name: str | None = None
+    dose_product: str | None = Field(default=None, max_length=80)
+    dose_unit: str | None = None
+    dose_price: float | None = Field(default=None, ge=0)
 
 
 class LayerOut(BaseModel):
@@ -291,6 +294,7 @@ class DoseLine(BaseModel):
     area_ha: float
     dose: float | None = None
     total: float = 0
+    cost: float | None = None
 
 
 class CultivoOut(BaseModel):
@@ -303,6 +307,12 @@ class CultivoOut(BaseModel):
     desiccation: DesiccationOut | None = None
     doses: list[DoseLine] = Field(default_factory=list)
     dose_total: float = 0
+    dose_product: str = ""
+    dose_unit: str = "kg"
+    dose_price: float | None = None
+    # Costo total y por hectárea de las zonas de clase. None sin precio.
+    dose_cost: float | None = None
+    dose_cost_ha: float | None = None
     series_stale: bool = False
     has_lot: bool = False
 
@@ -328,3 +338,5 @@ class ReportRequest(BaseModel):
     colormap: str = "rdylgn"
     weather_sky: str | None = None
     index_kind: str = ""
+    # 0: sin página de puntos de muestreo.
+    samples_per_zone: int = Field(default=0, ge=0, le=10)

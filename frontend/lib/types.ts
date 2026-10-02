@@ -154,8 +154,20 @@ export type Cultivo = {
     gain_pct?: number | null;
     loss_pct?: number | null;
   } | null;
-  doses: { zone_id: string; name: string; area_ha: number; dose?: number | null; total: number }[];
+  doses: {
+    zone_id: string;
+    name: string;
+    area_ha: number;
+    dose?: number | null;
+    total: number;
+    cost?: number | null;
+  }[];
   dose_total: number;
+  dose_product?: string;
+  dose_unit?: "kg" | "L";
+  dose_price?: number | null;
+  dose_cost?: number | null;
+  dose_cost_ha?: number | null;
   series_stale?: boolean;
   has_lot?: boolean;
 };

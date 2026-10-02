@@ -1,10 +1,12 @@
 import json
 import re
+import uuid
 from pathlib import Path
 from shutil import copyfileobj, rmtree
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import get_current_user, get_project, require_editor
@@ -35,7 +37,15 @@ from app.services.layers import (
     layer_out,
     upsert_layer,
 )
-from app.services.pdf import _decode_image, _fetch_preview, _weather_line, build_layer_pages, build_report
+from app.services.pdf import (
+    CultivoReport,
+    _decode_image,
+    _fetch_preview,
+    _weather_line,
+    build_layer_pages,
+    build_report,
+    curve_png,
+)
 from app.services.sample_raster import write_sample_field
 from app.services.weather import normalize_sky
 from app.services.zoning import INDEX_LABELS
@@ -150,6 +160,11 @@ def update_project(
         from app.api.cultivo import assign_field
 
         assign_field(db, project, payload.field_name)
+    from app.api.cultivo import apply_dose_product
+
+    apply_dose_product(
+        project, payload.dose_product, payload.dose_unit, payload.dose_price, payload.model_fields_set
+    )
     db.commit()
     db.refresh(project)
     return _project_out(project)
@@ -357,6 +372,31 @@ def _zone_tipo(zone: Zone, index_kind: str) -> str:
     return f"Zona {label}" if label else "Zona"
 
 
+def _cultivo_report(db: Session, project: Project, zones: list[Zone], samples_per_zone: int) -> CultivoReport:
+    from app.api.cultivo import cultivo_payload
+    from app.services.muestreo import sample_points
+
+    crop = cultivo_payload(db, project)
+    report = CultivoReport(
+        product=crop.dose_product,
+        unit=crop.dose_unit,
+        price=crop.dose_price,
+        dose_total=crop.dose_total,
+        cost=crop.dose_cost,
+        cost_ha=crop.dose_cost_ha,
+    )
+    # La tabla de dosis va solo si alguna zona tiene dosis cargada.
+    if any(line.dose for line in crop.doses):
+        report.dose_rows = [line.model_dump() for line in crop.doses]
+    report.curve = curve_png([flight.model_dump() for flight in crop.flights])
+    if samples_per_zone:
+        try:
+            report.samples = sample_points(zones, project.buffer_m or 0, samples_per_zone)
+        except ValueError:
+            report.samples = []
+    return report
+
+
 @router.post("/{project_id}/reports/pdf")
 def create_report(project_id: str, payload: ReportRequest, db: Session = Depends(get_db)):
     project = get_project(db, project_id)
@@ -439,7 +479,8 @@ def create_report(project_id: str, payload: ReportRequest, db: Session = Depends
         class_zones=class_zones,
     )
     weather = weather_dict(project)
-    dest = settings.reports_dir / f"{project.id}.pdf"
+    # Nombre único: dos informes del mismo proyecto a la vez no se pisan.
+    dest = settings.reports_dir / f"{project.id}-{uuid.uuid4().hex[:12]}.pdf"
     build_report(
         dest,
         project_name=project.name,
@@ -457,6 +498,12 @@ def create_report(project_id: str, payload: ReportRequest, db: Session = Depends
         layers=pages,
         zone_image=_decode_image(payload.rgb_image or payload.vari_image),
         index_kind=index_kind,
+        cultivo=_cultivo_report(db, project, zones, payload.samples_per_zone),
     )
     filename = f"{project.name.replace(' ', '_')}.pdf"
-    return FileResponse(dest, media_type="application/pdf", filename=filename)
+    return FileResponse(
+        dest,
+        media_type="application/pdf",
+        filename=filename,
+        background=BackgroundTask(dest.unlink, missing_ok=True),
+    )

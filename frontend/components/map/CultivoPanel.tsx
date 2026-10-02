@@ -8,6 +8,7 @@ import { LotCurve } from "./LotCurve";
 
 const pct = (v: number) => `${v.toFixed(0)} %`;
 const idx = (v: number) => v.toFixed(2);
+const money = (v: number) => `$ ${Math.round(v).toLocaleString("es-AR")}`;
 
 export function CultivoPanel({
   projectId,
@@ -22,6 +23,7 @@ export function CultivoPanel({
   onSeries,
   onCompare,
   onDose,
+  onDoseProduct,
   onExport,
   onExclude,
   samples,
@@ -41,6 +43,7 @@ export function CultivoPanel({
   onSeries: () => void;
   onCompare: (otherId: string, kind: "ndvi" | "ndre") => void;
   onDose: (zoneId: string, dose: number) => void;
+  onDoseProduct: (data: { dose_product: string; dose_unit: "kg" | "L"; dose_price: number | null }) => void;
   onExport: () => void;
   onExclude: () => void;
   samples: SamplePoint[];
@@ -328,14 +331,61 @@ export function CultivoPanel({
       <div>
         <div className="text-xs font-medium uppercase tracking-wide text-zinc-300">Dosis</div>
         <p className="mt-1 text-[11px] text-zinc-500">
-          Kilos o litros por hectárea en cada zona. El total es la suma. El Shapefile lleva la columna de dosis.
+          Kilos o litros por hectárea en cada zona. El total es la suma. Con precio se ve el costo, y el Shapefile lleva
+          las columnas de dosis y costo.
         </p>
+        <form
+          className="mt-2 grid grid-cols-[1fr_auto] gap-1"
+          key={`${cultivo?.dose_product}-${cultivo?.dose_unit}-${cultivo?.dose_price}`}
+          onSubmit={(e) => {
+            e.preventDefault();
+            const data = new FormData(e.currentTarget);
+            const price = String(data.get("precio") || "").replace(",", ".");
+            onDoseProduct({
+              dose_product: String(data.get("producto") || ""),
+              dose_unit: data.get("unidad") === "L" ? "L" : "kg",
+              dose_price: price === "" ? null : Math.max(0, Number(price) || 0),
+            });
+          }}
+        >
+          <input
+            name="producto"
+            defaultValue={cultivo?.dose_product || ""}
+            disabled={!canEdit}
+            placeholder="Producto"
+            maxLength={80}
+            className="min-w-0 rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-xs"
+          />
+          <select
+            name="unidad"
+            defaultValue={cultivo?.dose_unit || "kg"}
+            disabled={!canEdit}
+            className="rounded-md border border-ink-600 bg-ink-900 px-1 py-1 text-xs"
+          >
+            <option value="kg">kg</option>
+            <option value="L">L</option>
+          </select>
+          <input
+            name="precio"
+            type="number"
+            min={0}
+            step="any"
+            defaultValue={cultivo?.dose_price ?? ""}
+            disabled={!canEdit}
+            placeholder={`Precio por ${cultivo?.dose_unit || "kg"} ($)`}
+            className="min-w-0 rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-xs"
+          />
+          {canEdit && <button className="rounded-md border border-ink-500 px-2 text-[11px]">Guardar</button>}
+        </form>
         <div className="mt-2 space-y-2">
           {(cultivo?.doses || []).map((line) => (
             <label key={line.zone_id} className="flex items-center justify-between gap-2 text-[11px]">
               <span className="text-zinc-300">
                 {line.name}
                 <span className="text-zinc-500"> · {line.area_ha.toFixed(2)} ha</span>
+                {line.cost != null && line.dose ? (
+                  <span className="text-zinc-500"> · {money(line.cost)}</span>
+                ) : null}
               </span>
               <input
                 type="number"
@@ -350,7 +400,11 @@ export function CultivoPanel({
             </label>
           ))}
         </div>
-        <div className="mt-2 text-[11px] text-zinc-200">Total {cultivo?.dose_total?.toFixed(1) ?? "0"} </div>
+        <div className="mt-2 text-[11px] text-zinc-200">
+          Total {cultivo?.dose_total?.toFixed(1) ?? "0"} {cultivo?.dose_unit || "kg"}
+          {cultivo?.dose_cost != null && ` · ${money(cultivo.dose_cost)}`}
+          {cultivo?.dose_cost_ha != null && ` · ${money(cultivo.dose_cost_ha)}/ha`}
+        </div>
         {canEdit && (
           <button
             onClick={onExport}

@@ -194,7 +194,18 @@ export const api = {
 
   getProject: (id: string) => req(`/api/projects/${id}`).then(parse<Project>),
 
-  updateProject: (id: string, data: { name?: string; notes?: string; buffer_m?: number; field_name?: string }) =>
+  updateProject: (
+    id: string,
+    data: {
+      name?: string;
+      notes?: string;
+      buffer_m?: number;
+      field_name?: string;
+      dose_product?: string;
+      dose_unit?: "kg" | "L";
+      dose_price?: number | null;
+    },
+  ) =>
     req(`/api/projects/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -322,11 +333,13 @@ export const api = {
   measureCanopy: (projectId: string) =>
     req(`/api/projects/${projectId}/canopy`, { method: "POST" }).then(parse<Cultivo>),
 
-  compareFlights: (projectId: string, otherId: string, kind: "ndvi" | "ndre") =>
-    req(
+  compareFlights: async (projectId: string, otherId: string, kind: "ndvi" | "ndre") => {
+    const task = await req(
       `/api/projects/${projectId}/compare?other_id=${encodeURIComponent(otherId)}&kind=${kind}`,
       { method: "POST" },
-    ).then(parse<Cultivo>),
+    ).then(parse<{ id: string }>);
+    return waitTask<Cultivo>(projectId, task.id);
+  },
 
   exportVra: async (projectId: string) => {
     const res = await req(`/api/projects/${projectId}/vra.zip`);
@@ -351,6 +364,7 @@ export const api = {
       colormap?: string;
       weather_sky?: string;
       index_kind?: string;
+      samples_per_zone?: number;
     },
   ) => {
     const res = await req(`/api/projects/${projectId}/reports/pdf`, {

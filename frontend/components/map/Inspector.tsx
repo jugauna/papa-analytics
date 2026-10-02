@@ -132,6 +132,8 @@ export function Inspector(props: {
   draftRadius?: number;
   weatherSky: string;
   setWeatherSky: (s: string) => void;
+  reportSamples: number;
+  setReportSamples: (n: number) => void;
   onAutoZones?: () => void;
   zoneKind?: "vari" | "tgi" | "ndvi" | "ndre" | null;
   onDetectLote?: () => void;
@@ -611,6 +613,21 @@ export function Inspector(props: {
                 <option value="Ventoso">Ventoso</option>
               </select>
             </label>
+            <label className="block text-[11px] uppercase text-zinc-500">
+              Puntos de muestreo
+              <select
+                value={props.reportSamples}
+                onChange={(e) => props.setReportSamples(Number(e.target.value))}
+                className="mt-1 w-full rounded-md border border-ink-600 bg-ink-900 px-2 py-1.5 text-xs text-zinc-200"
+              >
+                <option value={0}>No incluir</option>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <option key={n} value={n}>
+                    {n} por zona
+                  </option>
+                ))}
+              </select>
+            </label>
             <textarea
               value={props.notes}
               onChange={(e) => props.setNotes(e.target.value)}
@@ -618,8 +635,8 @@ export function Inspector(props: {
               className="h-28 w-full rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-xs"
             />
             <p className="text-[11px] text-zinc-500">
-              Portada, el mapa del índice de las zonas, sus hectáreas y la referencia al final.
-              La referencia no define el corte.
+              Portada, el mapa del índice de las zonas, sus hectáreas, la dosis con su costo y la curva del
+              lote si están cargadas, y la referencia al final. La referencia no define el corte.
             </p>
             <button
               onClick={props.onExport}

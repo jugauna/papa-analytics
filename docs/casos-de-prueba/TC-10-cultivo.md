@@ -16,3 +16,7 @@ Comprueba CU-10.
 12. Con dos vuelos fechados del mismo lote y VARI generado en los dos, tocar "Actualizar curva". Resultado: aparecen los gráficos de canopia y VARI medio con un punto por fecha, y el vuelo abierto en blanco.
 13. Cambiar el margen de uno de esos vuelos. Resultado: vuelve a aparecer "Actualizar curva", y al tocarlo cambia el punto de ese vuelo.
 14. Entrar como visor. Resultado: ve la curva y no ve el botón.
+15. Cargar producto "Urea", unidad kg y precio 850. Resultado: cada zona con dosis muestra su costo, y el total muestra kg, $ y $/ha. El costo es dosis × hectáreas × precio.
+16. Borrar el precio. Resultado: el costo desaparece y la dosis queda.
+17. Exportar el Shapefile con precio. Resultado: el `.dbf` trae la columna `COSTO`.
+18. Comparar con NDRE dos vuelos de mosaicos grandes por https://papa-analytics.jugauna.com. Resultado: termina sin error 524 y muestra la desecación.

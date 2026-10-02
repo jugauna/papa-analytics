@@ -205,6 +205,25 @@ class LayerPage:
 
 
 @dataclass
+class CultivoReport:
+    """Dosis con su costo, curva del lote y puntos de muestreo. Cada parte es opcional."""
+
+    dose_rows: list[dict] = field(default_factory=list)
+    product: str = ""
+    unit: str = "kg"
+    price: float | None = None
+    dose_total: float = 0
+    cost: float | None = None
+    cost_ha: float | None = None
+    curve: io.BytesIO | None = None
+    samples: list[dict] = field(default_factory=list)
+
+    @property
+    def has_page(self) -> bool:
+        return bool(self.dose_rows or self.curve)
+
+
+@dataclass
 class ReportMeta:
     project_name: str
     notes: str
@@ -219,6 +238,71 @@ class ReportMeta:
     zone_image: io.BytesIO | None
     total_zone_ha: float
     reference: list[str] = field(default_factory=list)
+    cultivo: CultivoReport | None = None
+
+
+def _money(value: float | None) -> str:
+    if value is None:
+        return "—"
+    return "$ " + f"{value:,.0f}".replace(",", ".")
+
+
+def curve_png(flights: list[dict]) -> io.BytesIO | None:
+    """Un gráfico por medida, una sola escala cada uno. None si ninguna tiene dos fechas."""
+    index = lambda v: f"{v:.2f}".replace(".", ",").replace("-", "−")  # noqa: E731
+    # Canopia siempre de 0 a 100. Un índice, con un rango mínimo de 0,1 para no agrandar ruido.
+    metrics = [
+        ("canopy_pct", "Canopia (%)", lambda v: f"{v:.0f} %", (0.0, 100.0)),
+        ("ndvi_mean", "NDVI medio del lote", index, 0.1),
+        ("vari_mean", "VARI medio del lote", index, 0.1),
+    ]
+    series = []
+    for key, title, fmt, scale in metrics:
+        points = sorted(
+            (f["flight_started_at"], f[key])
+            for f in flights
+            if f.get("flight_started_at") and f.get(key) is not None
+        )
+        if len(points) >= 2:
+            series.append((title, fmt, scale, points))
+    if not series:
+        return None
+    from matplotlib.dates import DateFormatter
+    from matplotlib.ticker import FuncFormatter, MaxNLocator
+
+    fig, axes = plt.subplots(len(series), 1, figsize=(6.8, 1.55 * len(series)), dpi=140, squeeze=False)
+    for ax, (title, fmt, scale, points) in zip(axes[:, 0], series):
+        xs = [when for when, _ in points]
+        ys = [value for _, value in points]
+        ax.plot(xs, ys, color="#0f766e", linewidth=1.6, marker="o", markersize=4.5,
+                markeredgecolor="white", markeredgewidth=1.2)
+        ax.annotate(fmt(ys[-1]), (xs[-1], ys[-1]), xytext=(6, 0), textcoords="offset points",
+                    va="center", fontsize=7, color="#18181b")
+        ax.set_title(title, loc="left", fontsize=8, color="#18181b")
+        ax.xaxis.set_major_formatter(DateFormatter("%d/%m"))
+        ax.tick_params(colors="#52525b", labelsize=7)
+        ax.grid(axis="y", color="#e4e4e7", linewidth=0.6)
+        ax.set_axisbelow(True)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        for side in ("left", "bottom"):
+            ax.spines[side].set_color("#d4d4d8")
+        ax.margins(x=0.08)
+        if isinstance(scale, tuple):
+            ax.set_ylim(*scale)
+        else:
+            lo, hi = min(ys), max(ys)
+            half = max((hi - lo) * 0.6, scale / 2)
+            mid = (hi + lo) / 2
+            ax.set_ylim(mid - half, mid + half)
+        ax.yaxis.set_major_locator(MaxNLocator(4))
+        ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}".replace(".", ",").replace("-", "−")))
+    fig.tight_layout()
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png")
+    plt.close(fig)
+    buf.seek(0)
+    return buf
 
 
 class _Doc:
@@ -453,6 +537,81 @@ class _Doc:
             [70 * mm, 28 * mm, 42 * mm, 42 * mm],
         )
 
+    def cultivo_page(self) -> None:
+        crop = self.meta.cultivo
+        if not crop or not crop.has_page:
+            return
+        self.new_page()
+        c = self.c
+        c.setFillColor(INK)
+        c.setFont("Helvetica-Bold", 16)
+        c.drawString(14 * mm, self.H - 22 * mm, "Cultivo")
+        y = self.H - 30 * mm
+        if crop.dose_rows:
+            unit = crop.unit or "kg"
+            c.setFont("Helvetica", 9)
+            c.setFillColor(MUTED)
+            line = f"Producto: {crop.product or 'sin nombre'} · dosis en {unit}/ha"
+            if crop.price is not None:
+                line += f" · precio {_money(crop.price)} por {unit}"
+            c.drawString(14 * mm, y, line)
+            headers = ["Zona", "Área", f"Dosis ({unit}/ha)", f"Total ({unit})", "Costo"]
+            rows = [
+                [
+                    r["name"],
+                    _ha(r["area_ha"]),
+                    _fmt(r["dose"], 1),
+                    _fmt(r["total"], 1),
+                    _money(r["cost"]),
+                ]
+                for r in crop.dose_rows
+            ]
+            rows.append(["Total", "", "", _fmt(crop.dose_total, 1), _money(crop.cost)])
+            self._table(14 * mm, y - 4 * mm, 182 * mm, headers, rows, [58 * mm, 30 * mm, 32 * mm, 32 * mm, 30 * mm])
+            y -= 4 * mm + 8 * mm * (len(rows) + 1)
+            if crop.cost_ha is not None:
+                c.setFillColor(INK)
+                c.setFont("Helvetica-Bold", 9)
+                c.drawString(14 * mm, y - 6 * mm, f"Costo por hectárea: {_money(crop.cost_ha)}")
+                y -= 6 * mm
+            y -= 10 * mm
+        if crop.curve:
+            c.setFillColor(INK)
+            c.setFont("Helvetica-Bold", 11)
+            c.drawString(14 * mm, y, "Curva del lote")
+            c.setFont("Helvetica", 8)
+            c.setFillColor(MUTED)
+            c.drawString(14 * mm, y - 5 * mm, "Promedio dentro del lote efectivo de cada vuelo, suelo incluido.")
+            height = min(y - 5 * mm - 24 * mm, 120 * mm)
+            self._image(crop.curve, 14 * mm, y - 8 * mm - height, 182 * mm, height)
+
+    def samples_pages(self) -> None:
+        crop = self.meta.cultivo
+        if not crop or not crop.samples:
+            return
+        per_page = 28
+        for start in range(0, len(crop.samples), per_page):
+            self.new_page()
+            c = self.c
+            c.setFillColor(INK)
+            c.setFont("Helvetica-Bold", 16)
+            c.drawString(14 * mm, self.H - 22 * mm, "Puntos de muestreo")
+            c.setFont("Helvetica", 8)
+            c.setFillColor(MUTED)
+            c.drawString(
+                14 * mm,
+                self.H - 28 * mm,
+                "Dentro de cada zona y del lote efectivo, fuera de la cabecera. Coordenadas WGS84.",
+            )
+            rows = [
+                [p["name"], p["zone"], f"{p['lat']:.6f}", f"{p['lon']:.6f}"]
+                for p in crop.samples[start : start + per_page]
+            ]
+            self._table(
+                14 * mm, self.H - 34 * mm, 182 * mm, ["Punto", "Zona", "Latitud", "Longitud"], rows,
+                [50 * mm, 52 * mm, 40 * mm, 40 * mm],
+            )
+
     def reference_page(self) -> None:
         if not self.meta.reference:
             return
@@ -548,6 +707,7 @@ def build_report(
     layers: list[LayerPage] | None = None,
     zone_image: io.BytesIO | None = None,
     index_kind: str = "",
+    cultivo: CultivoReport | None = None,
 ) -> Path:
     dest.parent.mkdir(parents=True, exist_ok=True)
     now = datetime.now().strftime("%d/%m/%Y %H:%M")
@@ -565,6 +725,7 @@ def build_report(
         zone_image=zone_image or _decode_image(rgb_image) or _decode_image(vari_image),
         total_zone_ha=total_ha,
         reference=reference_lines(index_kind),
+        cultivo=cultivo,
     )
     label = {"vari": "VARI", "tgi": "TGI", "ndvi": "NDVI", "ndre": "NDRE"}.get(index_kind, "Índice")
     if not meta.layers:
@@ -605,6 +766,8 @@ def build_report(
     for layer in meta.layers:
         doc.layer_page(layer)
     doc.annotations()
+    doc.cultivo_page()
+    doc.samples_pages()
     doc.reference_page()
     doc.c.save()
     return dest

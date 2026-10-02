@@ -23,6 +23,8 @@ from app.services.cultivo import (
     analysis_geometry,
     canopy_percent,
     desiccation,
+    DOSE_UNITS,
+    dose_cost,
     dose_total,
     field_label,
     index_mean,
@@ -108,6 +110,8 @@ def cultivo_payload(db: Session, project: Project) -> CultivoOut:
     points = [_flight_point(item) for item in _field_flights(db, project)]
     zones = list(project.zones) if project.zones else db.query(Zone).filter(Zone.project_id == project.id).all()
     classes = [zone for zone in zones if (zone.role or "") == "vari_class"]
+    price = project.dose_price
+    cost, cost_ha = dose_cost(zones, price)
     raw = {}
     if project.desiccation_json:
         try:
@@ -131,10 +135,16 @@ def cultivo_payload(db: Session, project: Project) -> CultivoOut:
                 area_ha=zone.area_ha,
                 dose=zone.dose,
                 total=(zone.dose or 0) * zone.area_ha,
+                cost=(zone.dose or 0) * zone.area_ha * price if price is not None else None,
             )
             for zone in classes
         ],
         dose_total=dose_total(zones),
+        dose_product=project.dose_product or "",
+        dose_unit=project.dose_unit or "kg",
+        dose_price=price,
+        dose_cost=cost,
+        dose_cost_ha=cost_ha,
     )
 
 
@@ -149,6 +159,18 @@ def assign_field(db: Session, project: Project, name: str) -> None:
         db.add(field)
         db.flush()
     project.field_id = field.id
+
+
+def apply_dose_product(project: Project, product: str | None, unit: str | None, price: float | None, fields: set[str]) -> None:
+    if "dose_product" in fields:
+        project.dose_product = (product or "").strip()[:80]
+    if "dose_unit" in fields:
+        if unit not in DOSE_UNITS:
+            raise HTTPException(status_code=400, detail="La unidad es kg o L")
+        project.dose_unit = unit
+    if "dose_price" in fields:
+        # Sin precio vuelve a None: el panel deja de mostrar el costo.
+        project.dose_price = price
 
 
 def _layer(project: Project, kind: str) -> Layer | None:
@@ -236,14 +258,7 @@ def update_series(
     return TaskStartOut(id=task.id, status=task.status)
 
 
-@router.post("/{project_id}/compare", response_model=CultivoOut)
-def compare_flights(
-    project_id: str,
-    other_id: str = Query(...),
-    kind: str = Query("ndvi"),
-    db: Session = Depends(get_db),
-    _: User = Depends(require_editor),
-):
+def _compare_layers(db: Session, project_id: str, other_id: str, kind: str):
     if kind not in {"ndvi", "ndre"}:
         raise HTTPException(status_code=400, detail="La diferencia es de NDVI o NDRE")
     project = get_project(db, project_id)
@@ -253,58 +268,83 @@ def compare_flights(
     newer_layer = _layer(project, kind)
     older_layer = _layer(other, kind)
     if newer_layer is None or older_layer is None:
-        label = field_label(kind)
-        raise HTTPException(status_code=400, detail=f"Los dos vuelos necesitan {label}")
-    clip = clip_for(db, project)
-    folder = project_dir(settings.data_dir, project.id)
-    dst = folder / KIND_FILES["difference"]
+        raise HTTPException(status_code=400, detail=f"Los dos vuelos necesitan {field_label(kind)}")
+    return project, other, newer_layer, older_layer
+
+
+def run_compare(project_id: str, other_id: str, kind: str) -> dict:
+    db = SessionLocal()
     try:
-        stats = write_difference(newer_layer.cog_path, older_layer.cog_path, dst, clip)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    upsert_layer(db, project.id, "difference", dst, dst.name)
-    payload = {
-        "other_id": other.id,
-        "other_name": other.name,
-        "kind": kind,
-        "mean_diff": stats["mean"],
-        "gain_pct": stats["gain_pct"],
-        "loss_pct": stats["loss_pct"],
-    }
-    db.query(Zone).filter(Zone.project_id == project.id, Zone.role == "still_green").delete()
-    if kind == "ndre":
+        project, other, newer_layer, older_layer = _compare_layers(db, project_id, other_id, kind)
+        clip = clip_for(db, project)
+        # La desecación va primero: si falla, no queda una diferencia nueva a medias.
+        dry = None
+        if kind == "ndre":
+            try:
+                dry = desiccation(newer_layer.cog_path, older_layer.cog_path, clip)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        dst = project_dir(settings.data_dir, project.id) / KIND_FILES["difference"]
         try:
-            dry = desiccation(newer_layer.cog_path, older_layer.cog_path, clip)
+            stats = write_difference(newer_layer.cog_path, older_layer.cog_path, dst, clip)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        payload.update(
-            {
-                "ndre_drop": dry["ndre_drop"],
-                "still_green_pct": dry["still_green_pct"],
-                "still_green_ha": dry["still_green_ha"],
-            }
-        )
-        geom = dry.get("still_green_geojson")
-        if geom:
-            area_m2 = (dry["still_green_ha"] or 0) * 10_000
-            db.add(
-                Zone(
-                    project_id=project.id,
-                    name="Sigue verde",
-                    role="still_green",
-                    class_key="sigue_verde",
-                    color="#22c55e",
-                    description=f"NDRE ≥ {0.2:.1f} respecto de {other.name}",
-                    geojson=dumps(geom),
-                    area_m2=area_m2,
-                    area_ha=dry["still_green_ha"] or 0,
-                )
+        upsert_layer(db, project.id, "difference", dst, dst.name)
+        payload = {
+            "other_id": other.id,
+            "other_name": other.name,
+            "kind": kind,
+            "mean_diff": stats["mean"],
+            "gain_pct": stats["gain_pct"],
+            "loss_pct": stats["loss_pct"],
+        }
+        db.query(Zone).filter(Zone.project_id == project.id, Zone.role == "still_green").delete()
+        if dry is not None:
+            payload.update(
+                {
+                    "ndre_drop": dry["ndre_drop"],
+                    "still_green_pct": dry["still_green_pct"],
+                    "still_green_ha": dry["still_green_ha"],
+                }
             )
-    project.desiccation_json = json.dumps(payload)
-    db.add(project)
-    db.commit()
-    db.refresh(project)
-    return cultivo_payload(db, project)
+            geom = dry.get("still_green_geojson")
+            if geom:
+                area_m2 = (dry["still_green_ha"] or 0) * 10_000
+                db.add(
+                    Zone(
+                        project_id=project.id,
+                        name="Sigue verde",
+                        role="still_green",
+                        class_key="sigue_verde",
+                        color="#22c55e",
+                        description=f"NDRE ≥ {0.2:.1f} respecto de {other.name}",
+                        geojson=dumps(geom),
+                        area_m2=area_m2,
+                        area_ha=dry["still_green_ha"] or 0,
+                    )
+                )
+        project.desiccation_json = json.dumps(payload)
+        db.add(project)
+        db.commit()
+        db.refresh(project)
+        return cultivo_payload(db, project).model_dump(mode="json")
+    finally:
+        db.close()
+
+
+@router.post("/{project_id}/compare", response_model=TaskStartOut)
+def compare_flights(
+    project_id: str,
+    other_id: str = Query(...),
+    kind: str = Query("ndvi"),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_editor),
+):
+    # La desecación con NDRE tarda decenas de segundos en un mosaico grande: corre aparte.
+    project, other, _, _ = _compare_layers(db, project_id, other_id, kind)
+    ids = (project.id, other.id)
+    task = start_task(ids[0], lambda: run_compare(ids[0], ids[1], kind))
+    return TaskStartOut(id=task.id, status=task.status)
 
 
 @router.get("/{project_id}/vra.zip")
@@ -316,7 +356,7 @@ def export_vra(
     project = get_project(db, project_id)
     zones = db.query(Zone).filter(Zone.project_id == project.id).all()
     try:
-        payload = vra_zip(zones)
+        payload = vra_zip(zones, project.dose_price)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     filename = f"{project.name.replace(' ', '_')}_dosis.zip"
