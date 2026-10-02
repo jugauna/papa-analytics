@@ -12,6 +12,7 @@ const LABELS: Record<string, string> = {
   tgi: "TGI",
   ndvi: "NDVI",
   ndre: "NDRE",
+  difference: "Diferencia",
 };
 
 export function LayerPanel({

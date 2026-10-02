@@ -25,10 +25,14 @@ KIND_FILES = {
     "ndvi": "ndvi_cog.tif",
     "ndre": "ndre_cog.tif",
     "multispectral": "multispectral_cog.tif",
+    "difference": "difference_cog.tif",
 }
 
 
 def extra_qs(layer: Layer) -> str:
+    if layer.kind == "difference":
+        span = max(abs(layer.value_min), abs(layer.value_max), 0.05)
+        return f"rescale={-span},{span}&colormap_name=rdylgn"
     if layer.kind in {"vari", "tgi", "ndvi", "ndre"}:
         lo, hi = layer.value_min, layer.value_max
         if lo == hi:

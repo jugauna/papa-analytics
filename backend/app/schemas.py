@@ -59,6 +59,8 @@ class ProjectUpdate(BaseModel):
     name: str | None = None
     notes: str | None = None
     weather_sky: str | None = None
+    buffer_m: float | None = None
+    field_name: str | None = None
 
 
 class LayerOut(BaseModel):
@@ -117,6 +119,11 @@ class ProjectOut(BaseModel):
     flight_lon: float | None = None
     weather: WeatherOut | None = None
     weather_sky: str = ""
+    field_id: str = ""
+    field_name: str = ""
+    buffer_m: float = 0
+    canopy_pct: float | None = None
+    canopy_kind: str = ""
 
     class Config:
         from_attributes = True
@@ -142,6 +149,7 @@ class ZoneUpdate(BaseModel):
     color: str | None = None
     description: str | None = None
     geojson: dict | None = None
+    dose: float | None = None
 
 
 class ZoneOut(BaseModel):
@@ -155,6 +163,7 @@ class ZoneOut(BaseModel):
     geojson: dict
     area_m2: float
     area_ha: float
+    dose: float | None = None
     created_at: datetime
 
 
@@ -251,6 +260,46 @@ class DepositoDeleteOut(BaseModel):
     files: int = 0
     bytes: int = 0
     mosaicos: int = 0
+
+
+class CultivoFlight(BaseModel):
+    id: str
+    name: str
+    flight_started_at: datetime | None = None
+    canopy_pct: float | None = None
+    canopy_kind: str = ""
+
+
+class DesiccationOut(BaseModel):
+    other_id: str = ""
+    other_name: str = ""
+    kind: str = ""
+    ndre_drop: float | None = None
+    still_green_pct: float | None = None
+    still_green_ha: float | None = None
+    mean_diff: float | None = None
+    gain_pct: float | None = None
+    loss_pct: float | None = None
+
+
+class DoseLine(BaseModel):
+    zone_id: str
+    name: str
+    area_ha: float
+    dose: float | None = None
+    total: float = 0
+
+
+class CultivoOut(BaseModel):
+    buffer_m: float = 0
+    field_id: str = ""
+    field_name: str = ""
+    canopy_pct: float | None = None
+    canopy_kind: str = ""
+    flights: list[CultivoFlight] = Field(default_factory=list)
+    desiccation: DesiccationOut | None = None
+    doses: list[DoseLine] = Field(default_factory=list)
+    dose_total: float = 0
 
 
 class ReportRequest(BaseModel):

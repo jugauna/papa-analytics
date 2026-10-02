@@ -5,6 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.auth import router as auth_router
+from app.api.cultivo import router as cultivo_router
 from app.api.deposito import router as deposito_router
 from app.api.odm import router as odm_router
 from app.api.projects import router as projects_router
@@ -71,6 +72,7 @@ def health():
 
 app.include_router(auth_router, prefix="/api/auth", tags=["auth"])
 app.include_router(projects_router, prefix="/api/projects", tags=["projects"])
+app.include_router(cultivo_router, prefix="/api/projects", tags=["cultivo"])
 app.include_router(zones_router, prefix="/api/projects", tags=["zones"])
 app.include_router(odm_router, prefix="/api/odm", tags=["odm"])
 app.include_router(deposito_router, prefix="/api/deposito", tags=["deposito"])

@@ -36,7 +36,32 @@ def init_db() -> None:
     _migrate_zone_role()
     _migrate_layer_stats()
     _migrate_session_last_seen()
+    _migrate_cultivo()
     _bootstrap_admin()
+
+
+def _migrate_cultivo() -> None:
+    if not settings.database_url.startswith("sqlite"):
+        return
+    with engine.begin() as conn:
+        projects = conn.exec_driver_sql("SELECT name FROM sqlite_master WHERE type='table' AND name='projects'")
+        if projects.first() is not None:
+            cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(projects)")}
+            additions = {
+                "field_id": "VARCHAR(36) DEFAULT ''",
+                "buffer_m": "FLOAT DEFAULT 0",
+                "canopy_pct": "FLOAT",
+                "canopy_kind": "VARCHAR(16) DEFAULT ''",
+                "desiccation_json": "TEXT DEFAULT ''",
+            }
+            for name, decl in additions.items():
+                if name not in cols:
+                    conn.exec_driver_sql(f"ALTER TABLE projects ADD COLUMN {name} {decl}")
+        zones = conn.exec_driver_sql("SELECT name FROM sqlite_master WHERE type='table' AND name='zones'")
+        if zones.first() is not None:
+            cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(zones)")}
+            if "dose" not in cols:
+                conn.exec_driver_sql("ALTER TABLE zones ADD COLUMN dose FLOAT")
 
 
 def _bootstrap_admin() -> None:

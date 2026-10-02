@@ -54,6 +54,14 @@ class LoginEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
 
 
+class Field(Base):
+    __tablename__ = "fields"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class Project(Base):
     __tablename__ = "projects"
 
@@ -66,6 +74,11 @@ class Project(Base):
     flight_lon: Mapped[float | None] = mapped_column(Float, nullable=True)
     weather_json: Mapped[str] = mapped_column(Text, default="")
     weather_sky: Mapped[str] = mapped_column(String(40), default="")
+    field_id: Mapped[str] = mapped_column(String(36), default="")
+    buffer_m: Mapped[float] = mapped_column(Float, default=0)
+    canopy_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    canopy_kind: Mapped[str] = mapped_column(String(16), default="")
+    desiccation_json: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 
@@ -111,13 +124,14 @@ class Zone(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     name: Mapped[str] = mapped_column(String(200), default="ÁREA")
-    role: Mapped[str] = mapped_column(String(24), default="annotation")  # boundary | vari_class | annotation
+    role: Mapped[str] = mapped_column(String(24), default="annotation")  # boundary | vari_class | annotation | exclusion | still_green
     class_key: Mapped[str] = mapped_column(String(32), default="")
     color: Mapped[str] = mapped_column(String(16), default="#f472b6")
     description: Mapped[str] = mapped_column(Text, default="")
     geojson: Mapped[str] = mapped_column(Text)
     area_m2: Mapped[float] = mapped_column(Float, default=0)
     area_ha: Mapped[float] = mapped_column(Float, default=0)
+    dose: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
     project: Mapped[Project] = relationship(back_populates="zones")

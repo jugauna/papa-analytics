@@ -11,5 +11,6 @@
 | [CU-07](CU-07-informe.md) | Informe PDF |
 | [CU-08](CU-08-deposito.md) | Depósito de fotos crudas |
 | [CU-09](CU-09-cosido.md) | Cosido del vuelo en la Yoga |
+| [CU-10](CU-10-cultivo.md) | Cabeceras, canopia, fechas, diferencia, desecación y dosis |
 
 Al cambiar un flujo, actualizar también `docs/casos-de-prueba/` y, si aplica, `tests/`. Ver `docs/REGISTRO.md`.

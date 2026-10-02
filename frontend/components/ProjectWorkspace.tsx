@@ -16,10 +16,12 @@ import type {
   Sensor,
   Zone,
   ZoneStats,
+  Cultivo,
 } from "@/lib/types";
 import { formatElapsed, jobElapsedSeconds } from "@/lib/time";
 import { AppHeader } from "./AppHeader";
 import { Inspector } from "./map/Inspector";
+import { CultivoPanel } from "./map/CultivoPanel";
 import { LayerPanel } from "./map/LayerPanel";
 
 const MapCanvas = dynamic(() => import("./map/MapCanvas").then((m) => m.MapCanvas), {
@@ -45,7 +47,9 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [indexStartedAt, setIndexStartedAt] = useState<number | null>(null);
-  const [tab, setTab] = useState<"visual" | "anotaciones" | "info" | "reporte">("visual");
+  const [cultivo, setCultivo] = useState<Cultivo | null>(null);
+  const [curtain, setCurtain] = useState(0.75);
+  const [tab, setTab] = useState<"visual" | "anotaciones" | "info" | "reporte" | "cultivo">("visual");
   const [tool, setTool] = useState<DrawTool>("pan");
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
   const [opacity, setOpacity] = useState(1);
@@ -57,6 +61,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     tgi: false,
     ndvi: false,
     ndre: false,
+    difference: false,
   });
   const [zoneKind, setZoneKind] = useState<IndexKind | null>(null);
   const visibleRef = useRef(visible);
@@ -64,6 +69,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [draftName, setDraftName] = useState("ÁREA");
   const [draftColor, setDraftColor] = useState("#f472b6");
   const [draftDesc, setDraftDesc] = useState("");
+  const [draftRole, setDraftRole] = useState<"annotation" | "exclusion">("annotation");
   const [histogram, setHistogram] = useState<Histogram | null>(null);
   const [variRange, setVariRange] = useState<[number, number]>([-0.4, 0.4]);
   const [colormap, setColormap] = useState("rdylgn");
@@ -115,9 +121,14 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   }
 
   const load = useCallback(async () => {
-    const [proj, z] = await Promise.all([api.getProject(projectId), api.listZones(projectId)]);
+    const [proj, z, crop] = await Promise.all([
+      api.getProject(projectId),
+      api.listZones(projectId),
+      api.cultivo(projectId).catch(() => null),
+    ]);
     setProject(proj);
     setZones(z);
+    setCultivo(crop);
     setNotes(proj.notes || "");
     setWeatherSky(proj.weather_sky || "");
     if (proj.has_vari) {
@@ -215,6 +226,10 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   }, [showFlight, showIndex]);
 
   const boundaryId = zones.find((z) => z.role === "boundary")?.id;
+  const exclusionKey = zones
+    .filter((z) => z.role === "exclusion")
+    .map((z) => z.id)
+    .join(",");
   const activeLayer = activeKind ? layerByKind[activeKind] : undefined;
 
   useEffect(() => {
@@ -231,7 +246,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
         .catch(() => undefined);
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [projectId, activeKind, boundaryId, variRange]);
+  }, [projectId, activeKind, boundaryId, exclusionKey, cultivo?.buffer_m, variRange]);
 
   async function rename(name: string) {
     const updated = await api.updateProject(projectId, { name });
@@ -330,14 +345,15 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     }
   }
 
-  async function persistDraft(role: "annotation" | "boundary") {
+  async function persistDraft(role: "annotation" | "boundary" | "exclusion") {
     if (!draftGeom) return;
     const isLote = role === "boundary";
+    const isExclusion = role === "exclusion";
     const zone = await api.createZone(projectId, {
-      name: isLote && (draftName === "ÁREA" || draftName === "CÍRCULO") ? "LOTE" : draftName,
+      name: isLote && (draftName === "ÁREA" || draftName === "CÍRCULO") ? "LOTE" : isExclusion ? "EXCLUSIÓN" : draftName,
       role,
-      color: isLote ? "#ffffff" : draftColor,
-      description: draftDesc,
+      color: isLote ? "#ffffff" : isExclusion ? "#f97316" : draftColor,
+      description: isExclusion ? "Fuera del cultivo" : draftDesc,
       geojson: draftGeom,
     });
     setZones((list) => {
@@ -349,7 +365,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     setDraftDesc("");
     setTool("pan");
     setSelectedZoneId(zone.id);
-    setTab("anotaciones");
+    setTab(isExclusion ? "cultivo" : "anotaciones");
     if (activeKind) {
       const s = await api.zoneStats(projectId, zone.id, activeKind);
       setStats((prev) => ({ ...prev, [zone.id]: s }));
@@ -357,11 +373,96 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   }
 
   async function saveDraft() {
-    await persistDraft("annotation");
+    await persistDraft(draftRole);
+    setDraftRole("annotation");
   }
 
   async function saveLote() {
+    setDraftRole("annotation");
     await persistDraft("boundary");
+  }
+
+  async function saveFieldName(name: string) {
+    setError("");
+    try {
+      await api.updateProject(projectId, { field_name: name });
+      setCultivo(await api.cultivo(projectId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo guardar el lote");
+    }
+  }
+
+  async function saveBuffer(meters: number) {
+    setError("");
+    try {
+      await api.updateProject(projectId, { buffer_m: meters });
+      setCultivo(await api.cultivo(projectId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo guardar el margen");
+    }
+  }
+
+  async function measureCanopy() {
+    setBusy("Midiendo canopia…");
+    setError("");
+    try {
+      setCultivo(await api.measureCanopy(projectId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo medir la canopia");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function compareFlight(otherId: string, kind: "ndvi" | "ndre") {
+    setBusy(kind === "ndre" ? "Comparando NDRE…" : "Comparando NDVI…");
+    setError("");
+    try {
+      const crop = await api.compareFlights(projectId, otherId, kind);
+      setCultivo(crop);
+      await load();
+      setVisible((v) => ({ ...v, difference: true }));
+      setTab("cultivo");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo comparar");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function saveDose(zoneId: string, dose: number) {
+    try {
+      const zone = await api.updateZone(projectId, zoneId, { dose });
+      setZones((list) => list.map((item) => (item.id === zone.id ? zone : item)));
+      setCultivo(await api.cultivo(projectId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo guardar la dosis");
+    }
+  }
+
+  async function exportVra() {
+    setBusy("Armando Shapefile…");
+    setError("");
+    try {
+      const blob = await api.exportVra(projectId);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${project?.name || "dosis"}_dosis.zip`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "No se pudo exportar la dosis");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  function startExclusion() {
+    setDraftRole("exclusion");
+    setDraftName("EXCLUSIÓN");
+    setTool("polygon");
+    setSheet(null);
   }
 
   async function importLote(file: File) {
@@ -691,6 +792,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
             solid={solid}
             equalize={equalize}
             histogram={histogram}
+            curtain={curtain}
           />
           {!layerByKind.orthomosaic && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
@@ -789,6 +891,23 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
           onImportLote={importLote}
           onExportZones={exportZones}
           onPromoteBoundary={promoteBoundary}
+          cultivoPanel={
+            <CultivoPanel
+              projectId={projectId}
+              cultivo={cultivo}
+              canEdit={canEdit}
+              busy={Boolean(busy)}
+              curtain={curtain}
+              setCurtain={setCurtain}
+              onBuffer={saveBuffer}
+              onField={saveFieldName}
+              onCanopy={measureCanopy}
+              onCompare={compareFlight}
+              onDose={saveDose}
+              onExport={exportVra}
+              onExclude={startExclusion}
+            />
+          }
           autoBusy={Boolean(busy)}
           canEdit={canEdit}
         />

@@ -1,0 +1,224 @@
+"use client";
+
+import type { Cultivo } from "@/lib/types";
+
+export function CultivoPanel({
+  projectId,
+  cultivo,
+  canEdit,
+  busy,
+  curtain,
+  setCurtain,
+  onBuffer,
+  onField,
+  onCanopy,
+  onCompare,
+  onDose,
+  onExport,
+  onExclude,
+}: {
+  cultivo: Cultivo | null;
+  projectId: string;
+  canEdit: boolean;
+  busy: boolean;
+  curtain: number;
+  setCurtain: (value: number) => void;
+  onBuffer: (meters: number) => void;
+  onField: (name: string) => void;
+  onCanopy: () => void;
+  onCompare: (otherId: string, kind: "ndvi" | "ndre") => void;
+  onDose: (zoneId: string, dose: number) => void;
+  onExport: () => void;
+  onExclude: () => void;
+}) {
+  const dry = cultivo?.desiccation;
+  return (
+    <div className="space-y-4">
+      <div>
+        <div className="text-xs font-medium uppercase tracking-wide text-zinc-300">Lote en el tiempo</div>
+        <p className="mt-1 text-[11px] text-zinc-500">
+          El mismo nombre agrupa vuelos de distintas fechas. La canopia, la diferencia y la desecación usan ese lote.
+        </p>
+        {canEdit && (
+          <form
+            className="mt-2 flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const data = new FormData(e.currentTarget);
+              onField(String(data.get("lote") || ""));
+            }}
+          >
+            <input
+              name="lote"
+              defaultValue={cultivo?.field_name || ""}
+              key={cultivo?.field_name || "lote"}
+              placeholder="Nombre del lote"
+              className="min-w-0 flex-1 rounded-md border border-ink-600 bg-ink-900 px-2 py-1.5 text-xs"
+            />
+            <button className="rounded-md border border-ink-500 px-2 text-[11px]">Guardar</button>
+          </form>
+        )}
+        <ul className="mt-2 space-y-1 text-[11px] text-zinc-400">
+          {(cultivo?.flights || []).map((flight) => (
+            <li key={flight.id}>
+              {flight.name}
+              {flight.flight_started_at
+                ? ` · ${new Date(flight.flight_started_at).toLocaleDateString("es-AR")}`
+                : ""}
+              {flight.canopy_pct != null ? ` · canopia ${flight.canopy_pct.toFixed(0)} %` : ""}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div>
+        <div className="text-xs font-medium uppercase tracking-wide text-zinc-300">Cabeceras</div>
+        <p className="mt-1 text-[11px] text-zinc-500">
+          El margen entra hacia adentro del lote. Las exclusiones (caminos, monte) también salen del histograma y de las zonas. Volvé a generar las zonas después de cambiarlos.
+        </p>
+        {canEdit && (
+          <form
+            className="mt-2 flex items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const data = new FormData(e.currentTarget);
+              onBuffer(Number(data.get("buffer") || 0));
+            }}
+          >
+            <input
+              name="buffer"
+              type="number"
+              min={0}
+              max={80}
+              step={1}
+              defaultValue={cultivo?.buffer_m ?? 0}
+              key={String(cultivo?.buffer_m ?? 0)}
+              className="w-20 rounded-md border border-ink-600 bg-ink-900 px-2 py-1.5 text-xs"
+            />
+            <span className="text-[11px] text-zinc-500">metros</span>
+            <button className="rounded-md border border-ink-500 px-2 py-1 text-[11px]">Aplicar</button>
+          </form>
+        )}
+        {canEdit && (
+          <button
+            onClick={onExclude}
+            className="mt-2 w-full rounded-md border border-ink-500 py-1.5 text-xs"
+          >
+            Dibujar exclusión
+          </button>
+        )}
+      </div>
+
+      <div>
+        <div className="text-xs font-medium uppercase tracking-wide text-zinc-300">Canopia</div>
+        <p className="mt-1 text-[11px] text-zinc-400">
+          {cultivo?.canopy_pct != null
+            ? `${cultivo.canopy_pct.toFixed(1)} % con ${cultivo.canopy_kind.toUpperCase()}`
+            : "Todavía no está medida en este vuelo."}
+        </p>
+        {canEdit && (
+          <button
+            onClick={onCanopy}
+            disabled={busy}
+            className="mt-2 w-full rounded-md bg-sky-600 py-1.5 text-xs font-medium text-white disabled:opacity-50"
+          >
+            Medir cierre de surco
+          </button>
+        )}
+      </div>
+
+      <div>
+        <div className="text-xs font-medium uppercase tracking-wide text-zinc-300">Diferencia y desecación</div>
+        <p className="mt-1 text-[11px] text-zinc-500">
+          Verde: ganó vigor. Rojo: perdió. La desecación usa NDRE. Sigue verde es el follaje que todavía está en 0,2 o más.
+        </p>
+        <label className="mt-2 block text-[11px] text-zinc-500">
+          Cortina de la diferencia
+          <input
+            type="range"
+            min={0.15}
+            max={1}
+            step={0.05}
+            value={curtain}
+            onChange={(e) => setCurtain(Number(e.target.value))}
+            className="mt-1 w-full"
+          />
+        </label>
+        {(cultivo?.flights || [])
+          .filter((flight) => flight.id !== projectId)
+          .map((flight) => (
+            <div key={flight.id} className="mt-2 flex gap-1">
+              <button
+                disabled={busy || !canEdit}
+                onClick={() => onCompare(flight.id, "ndvi")}
+                className="flex-1 rounded-md border border-ink-600 py-1 text-[11px] disabled:opacity-50"
+              >
+                NDVI {flight.name}
+              </button>
+              <button
+                disabled={busy || !canEdit}
+                onClick={() => onCompare(flight.id, "ndre")}
+                className="flex-1 rounded-md border border-ink-600 py-1 text-[11px] disabled:opacity-50"
+              >
+                NDRE
+              </button>
+            </div>
+          ))}
+        {dry && (
+          <div className="mt-2 text-[11px] text-zinc-300">
+            <div>Contra {dry.other_name || "el otro vuelo"} ({(dry.kind || "").toUpperCase()})</div>
+            {dry.mean_diff != null && <div>Diferencia media {dry.mean_diff.toFixed(3)}</div>}
+            {dry.gain_pct != null && (
+              <div>
+                Ganó vigor {dry.gain_pct.toFixed(0)} % · perdió {dry.loss_pct?.toFixed(0)} %
+              </div>
+            )}
+            {dry.ndre_drop != null && (
+              <div>
+                Caída de NDRE {dry.ndre_drop.toFixed(3)}. Sigue verde {dry.still_green_pct?.toFixed(0)} % (
+                {dry.still_green_ha?.toFixed(2)} ha).
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div>
+        <div className="text-xs font-medium uppercase tracking-wide text-zinc-300">Dosis</div>
+        <p className="mt-1 text-[11px] text-zinc-500">
+          Kilos o litros por hectárea en cada zona. El total es la suma. El Shapefile lleva la columna de dosis.
+        </p>
+        <div className="mt-2 space-y-2">
+          {(cultivo?.doses || []).map((line) => (
+            <label key={line.zone_id} className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-zinc-300">
+                {line.name}
+                <span className="text-zinc-500"> · {line.area_ha.toFixed(2)} ha</span>
+              </span>
+              <input
+                type="number"
+                min={0}
+                step={1}
+                defaultValue={line.dose ?? ""}
+                key={`${line.zone_id}-${line.dose ?? ""}`}
+                disabled={!canEdit}
+                onBlur={(e) => onDose(line.zone_id, Number(e.target.value || 0))}
+                className="w-20 rounded-md border border-ink-600 bg-ink-900 px-2 py-1 text-right"
+              />
+            </label>
+          ))}
+        </div>
+        <div className="mt-2 text-[11px] text-zinc-200">Total {cultivo?.dose_total?.toFixed(1) ?? "0"} </div>
+        {canEdit && (
+          <button
+            onClick={onExport}
+            disabled={busy}
+            className="mt-2 w-full rounded-md border border-ink-500 py-1.5 text-xs disabled:opacity-50"
+          >
+            Exportar Shapefile
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

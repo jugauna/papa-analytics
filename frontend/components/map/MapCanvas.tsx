@@ -26,6 +26,7 @@ type Props = {
   solid: boolean;
   equalize: boolean;
   histogram: Histogram | null;
+  curtain?: number;
 };
 
 const emptyHud: HudModel = {
@@ -55,6 +56,7 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
     solid,
     equalize,
     histogram,
+    curtain = 0.75,
   },
   ref,
 ) {
@@ -279,7 +281,7 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
         source: "zones",
         paint: {
           "fill-color": ["get", "color"],
-          "fill-opacity": ["match", ["get", "role"], "boundary", 0.05, "vari_class", 0.4, 0.28],
+          "fill-opacity": ["match", ["get", "role"], "boundary", 0.05, "exclusion", 0.35, "still_green", 0.45, "vari_class", 0.4, 0.28],
         },
       });
       map.addLayer({
@@ -287,7 +289,7 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
         type: "line",
         source: "zones",
         paint: {
-          "line-color": ["match", ["get", "role"], "boundary", "#ffffff", ["get", "color"]],
+          "line-color": ["match", ["get", "role"], "boundary", "#ffffff", "exclusion", "#f97316", "still_green", "#22c55e", ["get", "color"]],
           "line-width": ["match", ["get", "role"], "boundary", 3, 2],
         },
       });
@@ -526,7 +528,7 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
         map.once("idle", apply);
         return;
       }
-      const kinds = ["orthomosaic", "multispectral", "dsm", "vari", "tgi", "ndvi", "ndre"] as const;
+      const kinds = ["orthomosaic", "multispectral", "dsm", "vari", "tgi", "ndvi", "ndre", "difference"] as const;
       for (const kind of kinds) {
         const layer = layers.find((item) => item.kind === kind);
         const sourceId = `raster-${kind}`;
@@ -549,7 +551,9 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
             source: sourceId,
             paint: {
               "raster-opacity":
-                kind === "orthomosaic" && (visible.vari || visible.tgi || visible.ndvi || visible.ndre)
+                kind === "difference"
+                  ? curtain
+                  : kind === "orthomosaic" && (visible.vari || visible.tgi || visible.ndvi || visible.ndre)
                   ? 0.55
                   : opacity,
             },
@@ -571,7 +575,7 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
     };
     if (map.isStyleLoaded() && readyRef.current) apply();
     else map.once("load", apply);
-  }, [layers, visible, opacity, variRange, indexKind, colormap, solid, equalize, histogram]);
+  }, [layers, visible, opacity, curtain, variRange, indexKind, colormap, solid, equalize, histogram]);
 
   useEffect(() => {
     const map = mapRef.current;

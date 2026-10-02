@@ -11,10 +11,11 @@ from app.schemas import TaskStartOut, ZoneCreate, ZoneOut, ZoneStatsOut, ZoneUpd
 from app.services.background import start_task
 from app.services.zonal import area_from_geojson, as_geometry, dumps, feature_collection, parse_uploaded_geometry, stats_for_zone
 from app.services.zoning import INDEX_KINDS, INDEX_LABELS, READINGS, auto_boundary, auto_index_zones, reading_zones
+from app.services.cultivo import analysis_geometry
 
 router = APIRouter(dependencies=[Depends(get_current_user)])
 
-ROLES = {"annotation", "boundary", "vari_class"}
+ROLES = {"annotation", "boundary", "vari_class", "exclusion", "still_green"}
 
 
 def _zone_out(zone: Zone) -> ZoneOut:
@@ -29,6 +30,7 @@ def _zone_out(zone: Zone) -> ZoneOut:
         geojson=json.loads(zone.geojson),
         area_m2=zone.area_m2,
         area_ha=zone.area_ha,
+        dose=zone.dose,
         created_at=zone.created_at,
     )
 
@@ -114,6 +116,13 @@ async def import_boundary(
     return _zone_out(zone)
 
 
+def _analysis_clip(project, zones: list[Zone]) -> dict | None:
+    try:
+        return analysis_geometry(zones, project.buffer_m or 0)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 def _index_layer(project, kind: str) -> Layer:
     if kind not in INDEX_KINDS:
         raise HTTPException(status_code=400, detail="Índice no soportado")
@@ -133,12 +142,8 @@ def _compute_index_zones(project_id: str, kind: str) -> list[dict]:
     try:
         project = get_project(db, project_id)
         layer = _index_layer(project, kind)
-        boundary = (
-            db.query(Zone)
-            .filter(Zone.project_id == project.id, Zone.role == "boundary")
-            .one_or_none()
-        )
-        clip = json.loads(boundary.geojson) if boundary else None
+        zones = db.query(Zone).filter(Zone.project_id == project.id).all()
+        clip = _analysis_clip(project, zones)
         try:
             rows = auto_index_zones(layer.cog_path, kind, clip)
         except ValueError as exc:
@@ -238,12 +243,8 @@ def _compute_reading(project_id: str, recipe: str) -> list[dict]:
         vari = next((layer for layer in project.layers if layer.kind == "vari"), None)
         if not vari:
             raise HTTPException(status_code=400, detail="Generá VARI primero")
-        boundary = (
-            db.query(Zone)
-            .filter(Zone.project_id == project.id, Zone.role == "boundary")
-            .one_or_none()
-        )
-        clip = json.loads(boundary.geojson) if boundary else None
+        zones = db.query(Zone).filter(Zone.project_id == project.id).all()
+        clip = _analysis_clip(project, zones)
         try:
             rows = reading_zones(vari.cog_path, recipe, clip)
         except ValueError as exc:
@@ -317,6 +318,8 @@ def update_zone(
         zone.color = payload.color
     if payload.description is not None:
         zone.description = payload.description
+    if payload.dose is not None:
+        zone.dose = payload.dose
     if payload.geojson is not None:
         geom = as_geometry(payload.geojson)
         zone.geojson = dumps(geom)

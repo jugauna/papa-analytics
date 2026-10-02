@@ -1,8 +1,9 @@
 "use client";
 
+import type { ReactNode } from "react";
 import type { Histogram, Layer, Project, Zone, ZoneStats } from "@/lib/types";
 
-type Tab = "visual" | "anotaciones" | "info" | "reporte";
+type Tab = "visual" | "anotaciones" | "info" | "reporte" | "cultivo";
 
 const INDEX_LABELS: Record<string, string> = {
   vari: "VARI",
@@ -138,6 +139,7 @@ export function Inspector(props: {
   onImportLote?: (file: File) => void;
   onExportZones?: () => void;
   onPromoteBoundary?: (id: string) => void;
+  cultivoPanel?: ReactNode;
   autoBusy?: boolean;
   canEdit?: boolean;
   className?: string;
@@ -157,6 +159,7 @@ export function Inspector(props: {
             ["visual", "Visual"],
             ["anotaciones", "Anotaciones"],
             ["info", "Info"],
+            ["cultivo", "Cultivo"],
             ["reporte", "Informe"],
           ] as const
         ).map(([id, label]) => (
@@ -428,11 +431,19 @@ export function Inspector(props: {
                 Exportar GeoJSON
               </button>
             </div>
-            {(["boundary", "vari_class", "annotation"] as const).map((role) => {
+            {(["boundary", "exclusion", "vari_class", "still_green", "annotation"] as const).map((role) => {
               const items = props.zones.filter((z) => (z.role || "annotation") === role);
               if (!items.length) return null;
               const title =
-                role === "boundary" ? "Lote" : role === "vari_class" ? "Zonas" : "Anotaciones";
+                role === "boundary"
+                  ? "Lote"
+                  : role === "exclusion"
+                    ? "Exclusiones"
+                    : role === "vari_class"
+                      ? "Zonas"
+                      : role === "still_green"
+                        ? "Sigue verde"
+                        : "Anotaciones";
               return (
                 <div key={role} className="space-y-2">
                   <div className="text-[11px] uppercase tracking-wide text-zinc-500">{title}</div>
@@ -561,6 +572,8 @@ export function Inspector(props: {
             ))}
           </div>
         )}
+
+        {props.tab === "cultivo" && props.cultivoPanel}
 
         {props.tab === "reporte" && (
           <div className="space-y-3">

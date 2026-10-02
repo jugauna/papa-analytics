@@ -39,6 +39,7 @@ from app.services.pdf import _decode_image, _fetch_preview, _weather_line, build
 from app.services.sample_raster import write_sample_field
 from app.services.weather import normalize_sky
 from app.services.zoning import INDEX_LABELS
+from app.services.cultivo import analysis_geometry
 from app.services.background import get_task, start_task
 router = APIRouter(dependencies=[Depends(get_current_user)])
 
@@ -70,6 +71,10 @@ def _project_out(project: Project) -> ProjectOut:
         flight_lon=project.flight_lon,
         weather=WeatherOut(**weather) if weather else None,
         weather_sky=project.weather_sky or "",
+        field_id=project.field_id or "",
+        buffer_m=project.buffer_m or 0,
+        canopy_pct=project.canopy_pct,
+        canopy_kind=project.canopy_kind or "",
     )
 
 
@@ -139,6 +144,12 @@ def update_project(
         project.notes = payload.notes
     if payload.weather_sky is not None:
         project.weather_sky = normalize_sky(payload.weather_sky)
+    if payload.buffer_m is not None:
+        project.buffer_m = max(0.0, min(80.0, float(payload.buffer_m)))
+    if payload.field_name is not None:
+        from app.api.cultivo import assign_field
+
+        assign_field(db, project, payload.field_name)
     db.commit()
     db.refresh(project)
     return _project_out(project)
@@ -297,7 +308,11 @@ def layer_histogram(
         .filter(Zone.project_id == project_id, Zone.role == "boundary")
         .one_or_none()
     )
-    clip = json.loads(boundary.geojson) if boundary else None
+    zones = db.query(Zone).filter(Zone.project_id == project_id).all()
+    try:
+        clip = analysis_geometry(zones, project.buffer_m or 0) if boundary else None
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     data = histogram(layer.cog_path, bins=bins, vmin=vmin, vmax=vmax, clip=clip)
     return HistogramOut(kind=kind, **data)
 
@@ -360,7 +375,10 @@ def create_report(project_id: str, payload: ReportRequest, db: Session = Depends
     rgb = next((layer for layer in project.layers if layer.kind == "orthomosaic"), None)
     dsm = next((layer for layer in project.layers if layer.kind == "dsm"), None)
     boundary = next((z for z in zones if z.role == "boundary"), None)
-    clip = json.loads(boundary.geojson) if boundary else None
+    try:
+        clip = analysis_geometry(zones, project.buffer_m or 0) if boundary else None
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     zone_rows = []
     for zone in zones:

@@ -1,5 +1,6 @@
 import type {
   AuthUser,
+  Cultivo,
   Histogram,
   DepositoFile,
   DepositoFlight,
@@ -192,7 +193,7 @@ export const api = {
 
   getProject: (id: string) => req(`/api/projects/${id}`).then(parse<Project>),
 
-  updateProject: (id: string, data: { name?: string; notes?: string }) =>
+  updateProject: (id: string, data: { name?: string; notes?: string; buffer_m?: number; field_name?: string }) =>
     req(`/api/projects/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -295,6 +296,26 @@ export const api = {
 
   zoneStats: (projectId: string, zoneId: string, kind = "vari") =>
     req(`/api/projects/${projectId}/zones/${zoneId}/stats?kind=${kind}`).then(parse<ZoneStats>),
+
+  cultivo: (projectId: string) => req(`/api/projects/${projectId}/cultivo`).then(parse<Cultivo>),
+
+  measureCanopy: (projectId: string) =>
+    req(`/api/projects/${projectId}/canopy`, { method: "POST" }).then(parse<Cultivo>),
+
+  compareFlights: (projectId: string, otherId: string, kind: "ndvi" | "ndre") =>
+    req(
+      `/api/projects/${projectId}/compare?other_id=${encodeURIComponent(otherId)}&kind=${kind}`,
+      { method: "POST" },
+    ).then(parse<Cultivo>),
+
+  exportVra: async (projectId: string) => {
+    const res = await req(`/api/projects/${projectId}/vra.zip`);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.detail || "No se pudo exportar la dosis");
+    }
+    return res.blob();
+  },
 
   reportPdf: async (
     projectId: string,

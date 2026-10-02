@@ -25,7 +25,7 @@ export type LoginEventPage = {
   pages: number;
 };
 
-export type LayerKind = "orthomosaic" | "multispectral" | "dsm" | "vari" | "tgi" | "ndvi" | "ndre";
+export type LayerKind = "orthomosaic" | "multispectral" | "dsm" | "vari" | "tgi" | "ndvi" | "ndre" | "difference";
 
 export type Layer = {
   id: string;
@@ -79,9 +79,13 @@ export type Project = {
   flight_lon?: number | null;
   weather?: Weather | null;
   weather_sky?: string;
+  field_id?: string;
+  buffer_m?: number;
+  canopy_pct?: number | null;
+  canopy_kind?: string;
 };
 
-export type ZoneRole = "annotation" | "boundary" | "vari_class";
+export type ZoneRole = "annotation" | "boundary" | "vari_class" | "exclusion" | "still_green";
 
 export type Zone = {
   id: string;
@@ -94,6 +98,7 @@ export type Zone = {
   geojson: GeoJSON.Polygon | GeoJSON.MultiPolygon;
   area_m2: number;
   area_ha: number;
+  dose?: number | null;
   created_at: string;
 };
 
@@ -118,6 +123,36 @@ export type ZoneStats = {
   mean: number | null;
   std: number | null;
   count: number;
+};
+
+export type CultivoFlight = {
+  id: string;
+  name: string;
+  flight_started_at?: string | null;
+  canopy_pct?: number | null;
+  canopy_kind?: string;
+};
+
+export type Cultivo = {
+  buffer_m: number;
+  field_id: string;
+  field_name: string;
+  canopy_pct?: number | null;
+  canopy_kind: string;
+  flights: CultivoFlight[];
+  desiccation?: {
+    other_id?: string;
+    other_name?: string;
+    kind?: string;
+    ndre_drop?: number | null;
+    still_green_pct?: number | null;
+    still_green_ha?: number | null;
+    mean_diff?: number | null;
+    gain_pct?: number | null;
+    loss_pct?: number | null;
+  } | null;
+  doses: { zone_id: string; name: string; area_ha: number; dose?: number | null; total: number }[];
+  dose_total: number;
 };
 
 export type DrawTool = "pan" | "polygon" | "rectangle" | "circle";
