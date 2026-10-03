@@ -1,10 +1,11 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base
+from app.core.types import UTCDateTime
 
 
 def _uuid() -> str:
@@ -23,7 +24,7 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(120))
     role: Mapped[str] = mapped_column(String(16), default="editor")  # admin | editor | visor
     active: Mapped[bool] = mapped_column(Boolean, default=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
     sessions: Mapped[list["AuthSession"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
@@ -35,9 +36,9 @@ class AuthSession(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
-    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
+    last_seen: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
 
     user: Mapped[User] = relationship(back_populates="sessions")
 
@@ -51,7 +52,7 @@ class LoginEvent(Base):
     ok: Mapped[bool] = mapped_column(Boolean, default=False)
     reason: Mapped[str] = mapped_column(String(80), default="")
     ip: Mapped[str] = mapped_column(String(80), default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now, index=True)
 
 
 class Field(Base):
@@ -59,7 +60,7 @@ class Field(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     name: Mapped[str] = mapped_column(String(200), default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
 
 class Project(Base):
@@ -68,8 +69,8 @@ class Project(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     name: Mapped[str] = mapped_column(String(200), default="Proyecto sin nombre")
     notes: Mapped[str] = mapped_column(Text, default="")
-    flight_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    flight_ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    flight_started_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    flight_ended_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     flight_lat: Mapped[float | None] = mapped_column(Float, nullable=True)
     flight_lon: Mapped[float | None] = mapped_column(Float, nullable=True)
     weather_json: Mapped[str] = mapped_column(Text, default="")
@@ -85,8 +86,8 @@ class Project(Base):
     dose_product: Mapped[str] = mapped_column(String(80), default="")
     dose_unit: Mapped[str] = mapped_column(String(8), default="kg")
     dose_price: Mapped[float | None] = mapped_column(Float, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now, onupdate=_now)
 
     layers: Mapped[list["Layer"]] = relationship(
         back_populates="project", cascade="all, delete-orphan"
@@ -119,7 +120,7 @@ class Layer(Base):
     value_max: Mapped[float] = mapped_column(Float, default=0)
     gsd_cm: Mapped[float | None] = mapped_column(Float, nullable=True)
     file_bytes: Mapped[int] = mapped_column(Integer, default=0)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
     project: Mapped[Project] = relationship(back_populates="layers")
 
@@ -138,7 +139,7 @@ class Zone(Base):
     area_m2: Mapped[float] = mapped_column(Float, default=0)
     area_ha: Mapped[float] = mapped_column(Float, default=0)
     dose: Mapped[float | None] = mapped_column(Float, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
 
     project: Mapped[Project] = relationship(back_populates="zones")
 
@@ -156,9 +157,9 @@ class PhotogrammetryJob(Base):
     sensor: Mapped[str] = mapped_column(String(8), default="rgb")  # rgb | ms
     image_count: Mapped[int] = mapped_column(Integer, default=0)
     images_dir: Mapped[str] = mapped_column(String(500), default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now, onupdate=_now)
 
     project: Mapped[Project] = relationship(back_populates="jobs")

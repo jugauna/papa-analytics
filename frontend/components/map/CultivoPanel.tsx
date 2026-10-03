@@ -184,6 +184,11 @@ export function CultivoPanel({
             ? `${cultivo.canopy_pct.toFixed(1)} % con ${cultivo.canopy_kind.toUpperCase()}`
             : "Todavía no está medida en este vuelo."}
         </p>
+        {cultivo?.canopy_stale && (
+          <p className="mt-1 text-[11px] text-amber-300/90">
+            Desactualizada: cambió el lote, el margen, una exclusión o el índice. Volvé a medir.
+          </p>
+        )}
         {canEdit && (
           <button
             onClick={onCanopy}

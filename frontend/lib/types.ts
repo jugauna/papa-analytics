@@ -142,6 +142,7 @@ export type Cultivo = {
   field_name: string;
   canopy_pct?: number | null;
   canopy_kind: string;
+  canopy_stale?: boolean;
   flights: CultivoFlight[];
   desiccation?: {
     other_id?: string;

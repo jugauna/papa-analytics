@@ -20,3 +20,4 @@ Comprueba CU-10.
 16. Borrar el precio. Resultado: el costo desaparece y la dosis queda.
 17. Exportar el Shapefile con precio. Resultado: el `.dbf` trae la columna `COSTO`.
 18. Comparar con NDRE dos vuelos de mosaicos grandes por https://papa-analytics.jugauna.com. Resultado: termina sin error 524 y muestra la desecación.
+19. Medir la canopia y después cambiar el margen. Resultado: la canopia aparece como desactualizada y sale de la curva hasta "Actualizar curva" o volver a medir.

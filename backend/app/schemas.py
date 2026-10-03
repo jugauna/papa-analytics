@@ -303,6 +303,8 @@ class CultivoOut(BaseModel):
     field_name: str = ""
     canopy_pct: float | None = None
     canopy_kind: str = ""
+    # Medida con otro lote, margen o índice: hay que volver a medir.
+    canopy_stale: bool = False
     flights: list[CultivoFlight] = Field(default_factory=list)
     desiccation: DesiccationOut | None = None
     doses: list[DoseLine] = Field(default_factory=list)

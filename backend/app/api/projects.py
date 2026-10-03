@@ -27,6 +27,7 @@ from app.schemas import (
     WeatherOut,
 )
 from app.services.cog import project_dir, to_cog
+from app.services.downloads import download_name
 from app.services.flight import as_utc, duration_seconds, ensure_project_context, format_art, format_duration, weather_dict
 from app.services.indices import compute_index, histogram
 from app.services.layers import (
@@ -500,7 +501,7 @@ def create_report(project_id: str, payload: ReportRequest, db: Session = Depends
         index_kind=index_kind,
         cultivo=_cultivo_report(db, project, zones, payload.samples_per_zone),
     )
-    filename = f"{project.name.replace(' ', '_')}.pdf"
+    filename = download_name(project.name, "pdf")
     return FileResponse(
         dest,
         media_type="application/pdf",

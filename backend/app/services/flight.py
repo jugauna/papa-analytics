@@ -193,14 +193,8 @@ def discover_image_folder(db, project: Project) -> Path | None:
             path = Path(job.images_dir)
             if path.exists() and list_images(path):
                 return path
-    if settings.incoming_dir.exists():
-        ranked = sorted(
-            [p for p in settings.incoming_dir.iterdir() if p.is_dir()],
-            key=lambda p: len(list_images(p)),
-            reverse=True,
-        )
-        if ranked and list_images(ranked[0]):
-            return ranked[0]
+    # Sin fotos propias no hay fecha: tomar la carpeta más grande del Depósito le daba a un
+    # GeoTIFF importado la fecha y el clima de otro vuelo.
     return None
 
 
@@ -280,11 +274,7 @@ def duration_seconds(project: Project) -> float:
     end = project.flight_ended_at or start
     if not start or not end:
         return 0.0
-    if start.tzinfo is None:
-        start = start.replace(tzinfo=ART)
-    if end.tzinfo is None:
-        end = end.replace(tzinfo=ART)
-    return max(0.0, (end - start).total_seconds())
+    return max(0.0, (as_utc(end) - as_utc(start)).total_seconds())
 
 
 def format_duration(seconds: float) -> str:

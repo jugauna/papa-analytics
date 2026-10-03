@@ -1,5 +1,4 @@
 import json
-import re
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
@@ -34,6 +33,7 @@ from app.services.cultivo import (
 )
 from app.services.flight import as_utc
 from app.services.layers import KIND_FILES, upsert_layer
+from app.services.downloads import attachment, download_name
 from app.services.muestreo import sample_points, to_gpx, to_kml
 from app.services.zonal import dumps
 
@@ -67,6 +67,29 @@ def _index_cache(flight: Project) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def _canopy_key(flight: Project, kind: str, clip: dict | None) -> str | None:
+    layer = _layer(flight, kind) if kind else None
+    return series_key(layer.cog_path, layer.file_bytes or 0, clip) if layer else None
+
+
+def _canopy_fresh(flight: Project, cache: dict, clip: dict | None, ok: bool) -> bool:
+    """La canopia vale mientras no cambien el índice, el lote, el margen ni las exclusiones."""
+    if flight.canopy_pct is None or not ok:
+        return False
+    stored = (cache.get("canopy") or {}).get("key")
+    return stored is not None and stored == _canopy_key(flight, flight.canopy_kind or "", clip)
+
+
+def _measure_canopy(flight: Project, clip: dict | None, cache: dict) -> None:
+    kind = "ndvi" if _layer(flight, "ndvi") else "vari" if _layer(flight, "vari") else ""
+    if not kind:
+        raise HTTPException(status_code=400, detail="Generá NDVI o VARI primero")
+    flight.canopy_pct = canopy_percent(_layer(flight, kind).cog_path, kind, clip)
+    flight.canopy_kind = kind
+    cache["canopy"] = {"key": _canopy_key(flight, kind, clip)}
+    flight.index_json = json.dumps(cache)
+
+
 def _flight_point(flight: Project) -> tuple[CultivoFlight, bool]:
     """El punto de la curva y si le falta recalcular algún promedio."""
     clip, ok = _flight_clip(flight)
@@ -84,11 +107,14 @@ def _flight_point(flight: Project) -> tuple[CultivoFlight, bool]:
         else:
             means[kind] = None
             stale = True
+    canopy_fresh = _canopy_fresh(flight, cache, clip, ok)
+    if flight.canopy_pct is not None and not canopy_fresh:
+        stale = True
     point = CultivoFlight(
         id=flight.id,
         name=flight.name,
         flight_started_at=as_utc(flight.flight_started_at),
-        canopy_pct=flight.canopy_pct,
+        canopy_pct=flight.canopy_pct if canopy_fresh else None,
         canopy_kind=flight.canopy_kind or "",
         ndvi_mean=means["ndvi"],
         vari_mean=means["vari"],
@@ -124,6 +150,8 @@ def cultivo_payload(db: Session, project: Project) -> CultivoOut:
         field_name=field.name if field else "",
         canopy_pct=project.canopy_pct,
         canopy_kind=project.canopy_kind or "",
+        canopy_stale=project.canopy_pct is not None
+        and not _canopy_fresh(project, _index_cache(project), *_flight_clip(project)),
         flights=[point for point, _ in points],
         series_stale=any(stale for _, stale in points),
         has_lot=any((zone.role or "") == "boundary" for zone in zones),
@@ -190,15 +218,10 @@ def measure_canopy(
     _: User = Depends(require_editor),
 ):
     project = get_project(db, project_id)
-    kind = "ndvi" if _layer(project, "ndvi") else "vari" if _layer(project, "vari") else ""
-    layer = _layer(project, kind) if kind else None
-    if layer is None:
-        raise HTTPException(status_code=400, detail="Generá NDVI o VARI primero")
     try:
-        project.canopy_pct = canopy_percent(layer.cog_path, kind, clip_for(db, project))
+        _measure_canopy(project, clip_for(db, project), _index_cache(project))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    project.canopy_kind = kind
     db.add(project)
     db.commit()
     db.refresh(project)
@@ -230,11 +253,9 @@ def refresh_series(project_id: str) -> dict:
                     mean = None
                 cache[kind] = {"key": key, "mean": mean}
             flight.index_json = json.dumps(cache)
-            canopy_kind = next((k for k in ("ndvi", "vari") if _layer(flight, k)), "")
-            if flight.canopy_pct is None and canopy_kind:
+            if not _canopy_fresh(flight, cache, clip, ok) and any(_layer(flight, k) for k in SERIES_KINDS):
                 try:
-                    flight.canopy_pct = canopy_percent(_layer(flight, canopy_kind).cog_path, canopy_kind, clip)
-                    flight.canopy_kind = canopy_kind
+                    _measure_canopy(flight, clip, cache)
                 except (ValueError, OSError):
                     pass
             db.commit()
@@ -359,11 +380,10 @@ def export_vra(
         payload = vra_zip(zones, project.dose_price)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    filename = f"{project.name.replace(' ', '_')}_dosis.zip"
     return Response(
         payload,
         media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": attachment(download_name(project.name, "zip", "_dosis"))},
     )
 
 
@@ -373,11 +393,6 @@ def _points(db: Session, project: Project, per_zone: int) -> list[dict]:
         return sample_points(zones, project.buffer_m or 0, per_zone)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-def _download_name(project: Project, suffix: str) -> str:
-    base = re.sub(r"[^A-Za-z0-9._-]+", "_", project.name).strip("_") or "proyecto"
-    return f"{base}_muestreo.{suffix}"
 
 
 @router.get("/{project_id}/muestreo", response_model=list[SamplePointOut])
@@ -408,5 +423,5 @@ def download_sampling(
     return Response(
         body,
         media_type=media,
-        headers={"Content-Disposition": f'attachment; filename="{_download_name(project, fmt)}"'},
+        headers={"Content-Disposition": attachment(download_name(project.name, fmt, "_muestreo"))},
     )

@@ -39,6 +39,12 @@ async function waitTask<T>(projectId: string, taskId: string): Promise<T> {
   }
 }
 
+/** Un archivo del backend. Si falla, el error trae el detalle que mandó el servidor. */
+async function blob(res: Response): Promise<Blob> {
+  if (!res.ok) await parse<never>(res);
+  return res.blob();
+}
+
 async function req(input: string, init?: RequestInit): Promise<Response> {
   return fetch(input, { credentials: "include", ...init });
 }
@@ -54,7 +60,9 @@ async function parse<T>(res: Response, authRedirect = true): Promise<T> {
       try {
         const body = JSON.parse(raw);
         const value = body?.detail ?? body;
-        detail = typeof value === "string" ? value : JSON.stringify(value);
+        if (typeof value === "string") detail = value;
+        else if (Array.isArray(value)) detail = value.map((item) => item?.msg ?? String(item)).join(". ");
+        else detail = JSON.stringify(value);
       } catch {
         detail = raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300) || detail;
       }
@@ -262,9 +270,7 @@ export const api = {
   },
 
   exportZones: async (projectId: string) => {
-    const res = await req(`/api/projects/${projectId}/zones/export`);
-    if (!res.ok) throw new Error("No se pudo exportar");
-    return res.json();
+    return req(`/api/projects/${projectId}/zones/export`).then(parse<GeoJSON.FeatureCollection>);
   },
 
   autoVariZones: async (projectId: string, kind = "vari") => {
@@ -322,12 +328,7 @@ export const api = {
     req(`/api/projects/${projectId}/muestreo?por_zona=${perZone}`).then(parse<SamplePoint[]>),
 
   sampleFile: async (projectId: string, perZone: number, format: "kml" | "gpx") => {
-    const res = await req(`/api/projects/${projectId}/muestreo.${format}?por_zona=${perZone}`);
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      throw new Error(data.detail || "No se pudieron armar los puntos");
-    }
-    return res.blob();
+    return blob(await req(`/api/projects/${projectId}/muestreo.${format}?por_zona=${perZone}`));
   },
 
   measureCanopy: (projectId: string) =>
@@ -342,12 +343,7 @@ export const api = {
   },
 
   exportVra: async (projectId: string) => {
-    const res = await req(`/api/projects/${projectId}/vra.zip`);
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      throw new Error(data.detail || "No se pudo exportar la dosis");
-    }
-    return res.blob();
+    return blob(await req(`/api/projects/${projectId}/vra.zip`));
   },
 
   reportPdf: async (
@@ -372,10 +368,7 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    if (!res.ok) {
-      throw new Error("No se pudo generar el PDF");
-    }
-    return res.blob();
+    return blob(res);
   },
 };
 
