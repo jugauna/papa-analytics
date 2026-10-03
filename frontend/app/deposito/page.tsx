@@ -195,62 +195,11 @@ export default function DepositoPage() {
     <div className="min-h-dvh bg-ink-900">
       <AppHeader user={user} current="deposito" />
 
-      <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
-        <p className="mb-6 text-sm text-zinc-500">
-          Creá un vuelo con fecha y lote, después subí las fotos sueltas (no un ZIP). Cada JPEG
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+        <p className="mb-4 text-sm text-zinc-500">
+          Creá una carpeta con fecha y lote, después subí las fotos sueltas (no un ZIP). Cada JPEG
           entra por HTTPS. Si se corta, al repetir saltea las que ya están.
         </p>
-
-        {canEdit && (
-          <form onSubmit={create} className="mb-6 flex flex-col gap-2 sm:flex-row">
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="2026-09-18_2-ruta"
-              className="h-9 min-w-0 flex-1 rounded-md border border-ink-600 bg-ink-800 px-3 text-sm outline-none focus:border-zinc-400"
-            />
-            <button className="h-9 rounded-md bg-white px-4 text-sm font-medium text-ink-900">
-              Nuevo vuelo
-            </button>
-          </form>
-        )}
-
-        {canEdit && (
-          <label className="mb-3 block cursor-pointer rounded-xl border border-dashed border-ink-600 bg-ink-800 px-4 py-8 text-center text-sm text-zinc-300">
-            {busy
-              ? `Subiendo ${currentName || "archivo"}…`
-              : selected
-                ? selectedHasFiles
-                  ? `Continuar subiendo archivos a ${selected}`
-                  : "Carpeta elegida para subir archivos"
-                : "Elegí una carpeta y después las fotos"}
-            <input
-              type="file"
-              multiple
-              className="hidden"
-              disabled={busy}
-              onChange={(e) => {
-                upload(e.target.files);
-                e.target.value = "";
-              }}
-            />
-          </label>
-        )}
-
-        {(busy || percent > 0) && (
-          <div className="mb-4">
-            <div className="mb-1 flex items-center justify-between text-xs text-zinc-400">
-              <span>{busy ? currentName || "Subiendo…" : "Progreso"}</span>
-              <span className="tabular-nums">{Math.round(percent)}%</span>
-            </div>
-            <div className="h-2 overflow-hidden rounded-full bg-ink-700">
-              <div
-                className="h-full rounded-full bg-emerald-500 transition-[width]"
-                style={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
-              />
-            </div>
-          </div>
-        )}
 
         {error && <p className="mb-4 text-sm text-red-300">{error}</p>}
         {doneMessage && !busy && (
@@ -259,51 +208,132 @@ export default function DepositoPage() {
           </p>
         )}
 
-        <div className="space-y-2">
-          {flights.length === 0 && (
-            <p className="text-sm text-zinc-500">Todavía no hay vuelos en el Depósito.</p>
-          )}
-          {flights.map((flight) => (
-            <div
-              key={flight.name}
-              className={`flex w-full items-center justify-between gap-3 rounded-lg border px-4 py-3 text-sm ${
-                selected === flight.name
-                  ? "border-emerald-500 bg-emerald-950/40"
-                  : "border-ink-700 bg-ink-800/60 hover:border-ink-500"
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() => selectFlight(flight.name)}
-                className="min-w-0 flex-1 text-left"
-              >
-                <div className="font-medium">{flight.name}</div>
-                <div className="text-[11px] text-zinc-500">
-                  {flight.ms > 0
-                    ? `${flight.rgb} RGB · ${flight.ms} multiespectrales`
-                    : `${flight.images} fotos`}{" "}
-                  · {flight.files} archivos · {formatBytes(flight.bytes)}
-                  {flight.mosaicos ? ` · ${flight.mosaicos} mosaicos` : ""}
+        <div className="grid items-start gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
+          <div className="space-y-4">
+            {canEdit && (
+              <form onSubmit={create} className="rounded-xl border border-ink-700 bg-ink-850 p-3">
+                <div className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">
+                  Nueva carpeta
                 </div>
-              </button>
-              <div className="flex shrink-0 items-center gap-2">
-                {selected === flight.name && (
-                  <span className="rounded-md bg-emerald-900/80 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
-                    Elegido
-                  </span>
-                )}
-                {canAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => openDelete(flight)}
-                    className="rounded-md px-2 py-1 text-[11px] text-red-300 hover:bg-red-950/60"
-                  >
-                    Eliminar
-                  </button>
-                )}
-              </div>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="2026-09-18_2-ruta"
+                  className="h-9 w-full rounded-md border border-ink-600 bg-ink-800 px-3 text-sm outline-none focus:border-zinc-400"
+                />
+                <button className="mt-2 h-9 w-full rounded-md bg-white text-sm font-medium text-ink-900">
+                  Crear
+                </button>
+              </form>
+            )}
+          <aside className="overflow-hidden rounded-xl border border-ink-700 bg-ink-850">
+            <div className="border-b border-ink-700 px-3 py-2 text-xs font-medium uppercase tracking-wide text-zinc-500">
+              Carpetas
             </div>
-          ))}
+            <div className="max-h-[70vh] space-y-1 overflow-auto p-2">
+              {flights.length === 0 && (
+                <p className="px-2 py-3 text-sm text-zinc-500">Todavía no hay vuelos en el Depósito.</p>
+              )}
+              {flights.map((flight) => (
+                <button
+                  key={flight.name}
+                  type="button"
+                  onClick={() => selectFlight(flight.name)}
+                  className={`w-full rounded-lg border px-3 py-2 text-left text-sm ${
+                    selected === flight.name
+                      ? "border-emerald-500 bg-emerald-950/40"
+                      : "border-transparent hover:border-ink-500 hover:bg-ink-800"
+                  }`}
+                >
+                  <div className="truncate font-medium">{flight.name}</div>
+                  <div className="text-[11px] text-zinc-500">
+                    {flight.ms > 0
+                      ? `${flight.rgb} RGB · ${flight.ms} multiespectrales`
+                      : `${flight.images} fotos`}{" "}
+                    · {formatBytes(flight.bytes)}
+                    {flight.mosaicos ? ` · ${flight.mosaicos} mosaicos` : ""}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </aside>
+          </div>
+
+          <section className="min-w-0 rounded-xl border border-ink-700 bg-ink-850">
+            <div className="flex items-center justify-between gap-3 border-b border-ink-700 px-4 py-3">
+              <div className="min-w-0">
+                <div className="text-xs font-medium uppercase tracking-wide text-zinc-500">Archivos</div>
+                <div className="truncate text-sm font-medium">
+                  {selected || "Elegí una carpeta"}
+                </div>
+              </div>
+              {canAdmin && selectedFlight && (
+                <button
+                  type="button"
+                  onClick={() => openDelete(selectedFlight)}
+                  className="shrink-0 rounded-md px-2 py-1 text-[11px] text-red-300 hover:bg-red-950/60"
+                >
+                  Eliminar
+                </button>
+              )}
+            </div>
+
+            <div className="p-4">
+              {canEdit && (
+                <label className="mb-4 block cursor-pointer rounded-xl border border-dashed border-ink-600 bg-ink-800 px-4 py-8 text-center text-sm text-zinc-300">
+                  {busy
+                    ? `Subiendo ${currentName || "archivo"}…`
+                    : selected
+                      ? selectedHasFiles
+                        ? `Continuar subiendo archivos a ${selected}`
+                        : "Carpeta elegida para subir archivos"
+                      : "Elegí una carpeta y después las fotos"}
+                  <input
+                    type="file"
+                    multiple
+                    className="hidden"
+                    disabled={busy}
+                    onChange={(e) => {
+                      upload(e.target.files);
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+              )}
+
+              {(busy || percent > 0) && (
+                <div className="mb-4">
+                  <div className="mb-1 flex items-center justify-between text-xs text-zinc-400">
+                    <span>{busy ? currentName || "Subiendo…" : "Progreso"}</span>
+                    <span className="tabular-nums">{Math.round(percent)}%</span>
+                  </div>
+                  <div className="h-2 overflow-hidden rounded-full bg-ink-700">
+                    <div
+                      className="h-full rounded-full bg-emerald-500 transition-[width]"
+                      style={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {selected && files.length === 0 && !busy && (
+                <p className="text-sm text-zinc-500">Esta carpeta no tiene archivos.</p>
+              )}
+              {selected && files.length > 0 && (
+                <ul className="max-h-[50vh] divide-y divide-ink-700 overflow-auto rounded-lg border border-ink-700 bg-ink-800 text-sm">
+                  {files.map((file) => (
+                    <li key={file.name} className="flex items-center justify-between gap-3 px-3 py-2">
+                      <span className="min-w-0 truncate text-zinc-200">{file.name}</span>
+                      <span className="shrink-0 text-[11px] text-zinc-500">{formatBytes(file.bytes)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {!selected && (
+                <p className="text-sm text-zinc-500">Elegí una carpeta para ver sus archivos.</p>
+              )}
+            </div>
+          </section>
         </div>
 
         {pendingDelete && (
@@ -357,21 +387,6 @@ export default function DepositoPage() {
           </div>
         )}
 
-        {selected && files.length > 0 && (
-          <div className="mt-6">
-            <h2 className="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">
-              Archivos en {selected}
-            </h2>
-            <ul className="divide-y divide-ink-700 rounded-lg border border-ink-700 bg-ink-800 text-sm">
-              {files.map((file) => (
-                <li key={file.name} className="flex items-center justify-between px-3 py-2">
-                  <span className="min-w-0 truncate text-zinc-200">{file.name}</span>
-                  <span className="shrink-0 text-[11px] text-zinc-500">{formatBytes(file.bytes)}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
       </main>
     </div>
   );
