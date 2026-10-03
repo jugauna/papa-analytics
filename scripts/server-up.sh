@@ -25,6 +25,5 @@ COMPOSE=(docker compose -f docker-compose.yml)
 if [[ -f docker-compose.server.yml && -d /mnt/vuelos/crudo ]]; then
   COMPOSE+=(-f docker-compose.server.yml)
 fi
-"${COMPOSE[@]}" --profile cloudflare pull cloudflared || true
 "${COMPOSE[@]}" --profile cloudflare up -d --build
 "${COMPOSE[@]}" --profile cloudflare ps

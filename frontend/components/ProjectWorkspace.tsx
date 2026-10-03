@@ -70,7 +70,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   const [weatherSky, setWeatherSky] = useState("");
   const [reportSamples, setReportSamples] = useState(0);
 
-  const layers = project?.layers ?? [];
+  const layers = useMemo(() => project?.layers ?? [], [project?.layers]);
   const layerByKind = useMemo(() => {
     const map: Partial<Record<string, Layer>> = {};
     for (const layer of layers) map[layer.kind] = layer;
@@ -175,6 +175,8 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   useEffect(() => {
     if (!activeLayer) return;
     setVariRange([activeLayer.value_min, activeLayer.value_max]);
+    // Solo al cambiar de capa o de rango guardado, no en cada render del objeto.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeKind, activeLayer?.id, activeLayer?.value_min, activeLayer?.value_max]);
 
   const boundaryId = zones.find((z) => z.role === "boundary")?.id;

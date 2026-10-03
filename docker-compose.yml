@@ -67,7 +67,7 @@ services:
   # En Zero Trust el hostname debe apuntar a http://frontend:3000
   cloudflared:
     profiles: ["cloudflare"]
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:2026.9.3
     restart: unless-stopped
     command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
     depends_on:
@@ -78,7 +78,8 @@ services:
   # WSL2: C:\Users\<user>\.wslconfig → memory=24GB (esta Slim tiene 32 GB).
   nodeodm:
     profiles: ["odm"]
-    image: opendronemap/nodeodm:latest
+    # Fijada por digest: la misma que corre hoy en la Yoga (NodeODM 2.2.4).
+    image: opendronemap/nodeodm@sha256:cb07d06e21fd6189cfad287c6fedfa0b72568100355635cd9035cb86eed42ee2
     ports:
       - "3001:3000"
     command: --port 3000 --max_concurrency 4

@@ -120,6 +120,8 @@ docker compose run --rm backend python -c "from alembic.config import Config; fr
 
 Los flujos vigentes están en `docs/casos-de-uso/` y `docs/casos-de-prueba/`. Cada cambio de comportamiento se anota ahí (`docs/REGISTRO.md`). Tests automáticos: `tests/`.
 
+Tests del backend: `scripts/test.sh` (corren en la imagen del backend, que ya trae GDAL). Frontend: `npm run lint`, `npm run typecheck` y `npm run build` en `frontend/`. GitHub Actions corre las dos cosas en cada push a `main` (`.github/workflows/ci.yml`).
+
 ## Fuera de este corte
 
 PWA/MBTiles de campo y zonificación automática de papa (emergencia, lomos).

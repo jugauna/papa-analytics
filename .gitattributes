@@ -1,0 +1,7 @@
+# Todo el repo en LF, también en Windows: los .sh corren en el Ubuntu y Git deja de avisar en cada commit.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.tif binary
+*.pdf binary
+*.db binary
