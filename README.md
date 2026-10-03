@@ -108,6 +108,14 @@ Parar solo el motor de fotos:
 docker compose --profile odm stop nodeodm
 ```
 
+## Base de datos
+
+El esquema lo maneja Alembic (`backend/app/migrations`). Al arrancar, el backend lleva la base a la última revisión; una base de antes de Alembic se completa con las migraciones viejas y se marca en `0001`. Para un cambio de modelo, generar la revisión dentro de la imagen:
+
+```bash
+docker compose run --rm backend python -c "from alembic.config import Config; from alembic import command; c = Config(); c.set_main_option('script_location', 'app/migrations'); command.revision(c, message='qué cambia', autogenerate=True)"
+```
+
 ## Casos y pruebas
 
 Los flujos vigentes están en `docs/casos-de-uso/` y `docs/casos-de-prueba/`. Cada cambio de comportamiento se anota ahí (`docs/REGISTRO.md`). Tests automáticos: `tests/`.

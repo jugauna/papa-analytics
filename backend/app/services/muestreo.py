@@ -7,13 +7,14 @@ from xml.sax.saxutils import escape
 
 import numpy as np
 import shapely
-from pyproj import CRS, Transformer
 from shapely.geometry import shape as to_shape
 from shapely.ops import transform, unary_union
 
 from app.models import Zone
 from app.services.cultivo import analysis_geometry
+from app.services.geo import local_projection
 from app.services.zonal import as_geometry
+from app.core.errors import UserError
 
 # El punto queda al menos a estos metros del borde de la zona, si la zona da.
 INSET_M = 5.0
@@ -22,16 +23,6 @@ MIN_PATCH_M2 = 25.0
 CANDIDATES = 2000
 # Peso de la distancia al borde frente a la distancia entre puntos. Más alto, más pegado al borde.
 EDGE_WEIGHT = 3.0
-
-
-def _local(geom):
-    centroid = geom.centroid
-    local = CRS.from_proj4(
-        f"+proj=aeqd +lat_0={centroid.y} +lon_0={centroid.x} +datum=WGS84 +units=m"
-    )
-    forward = Transformer.from_crs("EPSG:4326", local, always_xy=True).transform
-    inverse = Transformer.from_crs(local, "EPSG:4326", always_xy=True).transform
-    return forward, inverse
 
 
 def spread_points(geom, count: int) -> list[tuple[float, float]]:
@@ -72,12 +63,12 @@ def _patches(geom):
 def sample_points(zones: list[Zone], buffer_m: float, per_zone: int) -> list[dict]:
     lot = analysis_geometry(zones, buffer_m)
     if lot is None:
-        raise ValueError("Marcá o detectá el lote antes de sugerir puntos")
+        raise UserError("Marcá o detectá el lote antes de sugerir puntos")
     classes = [zone for zone in zones if (zone.role or "") == "vari_class"]
     if not classes:
-        raise ValueError("Generá las zonas antes de sugerir puntos")
+        raise UserError("Generá las zonas antes de sugerir puntos")
     lot_shape = to_shape(lot)
-    forward, inverse = _local(lot_shape)
+    forward, inverse = local_projection(lot_shape)
     lot_m = transform(forward, lot_shape)
     points: list[dict] = []
     for zone in classes:

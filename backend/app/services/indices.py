@@ -7,14 +7,15 @@ import rasterio
 from rasterio.windows import Window
 
 from app.services.cog import to_cog
-from app.services.zoning import clip_mask, _read_sample
+from app.services.zoning import clip_mask, read_sample
+from app.core.errors import UserError
 
 EPS = 1e-6
 
 
 def _prepare_bands(src: rasterio.io.DatasetReader, window: Window) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     if src.count < 3:
-        raise ValueError("El ortomosaico necesita al menos 3 bandas RGB")
+        raise UserError("El ortomosaico necesita al menos 3 bandas RGB")
     r = src.read(1, window=window).astype(np.float32)
     g = src.read(2, window=window).astype(np.float32)
     b = src.read(3, window=window).astype(np.float32)
@@ -48,7 +49,7 @@ def _band_number(src: rasterio.io.DatasetReader, name: str) -> int:
             return index
     index = _MS_FALLBACK[wanted]
     if src.count < index:
-        raise ValueError(f"Falta la banda {wanted} en el multiespectral")
+        raise UserError(f"Falta la banda {wanted} en el multiespectral")
     return index
 
 
@@ -88,7 +89,7 @@ def _tgi(r: np.ndarray, g: np.ndarray, b: np.ndarray, mask: np.ndarray) -> np.nd
 def compute_index(src_path: str | Path, dst_path: str | Path, kind: str = "vari") -> Path:
     kind = kind.lower()
     if kind not in {"vari", "tgi", "ndvi", "ndre"}:
-        raise ValueError(f"Índice no soportado: {kind}")
+        raise UserError(f"Índice no soportado: {kind}")
 
     src_path = Path(src_path)
     raw_path = Path(dst_path).with_name(f"{kind}_raw.tif")
@@ -130,7 +131,7 @@ def histogram(
     clip: dict | None = None,
 ) -> dict:
     with rasterio.open(path) as src:
-        sample, tfm, _, _ = _read_sample(src, max_dim=512)
+        sample, tfm, _, _ = read_sample(src, max_dim=512)
         valid = clip_mask(src, sample, tfm, clip)
         masked = np.ma.masked_invalid(sample)
         masked = np.ma.array(masked, mask=np.ma.getmaskarray(masked) | ~valid)
@@ -187,7 +188,7 @@ def class_areas(
 ) -> list[dict]:
     with rasterio.open(path) as src:
         height, width = src.height, src.width
-        sample, tfm, _, _ = _read_sample(src, max_dim=720)
+        sample, tfm, _, _ = read_sample(src, max_dim=720)
         valid = clip_mask(src, sample, tfm, clip)
         masked = np.ma.masked_invalid(sample)
         masked = np.ma.array(masked, mask=np.ma.getmaskarray(masked) | ~valid)

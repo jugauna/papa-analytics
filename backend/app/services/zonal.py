@@ -9,6 +9,7 @@ import rasterio
 from shapely.geometry import mapping, shape
 from shapely.ops import transform, unary_union
 from pyproj import Geod, Transformer
+from app.core.errors import UserError
 
 
 geod = Geod(ellps="WGS84")
@@ -60,12 +61,12 @@ def as_geometry(geojson: dict) -> dict:
     if geojson.get("type") == "FeatureCollection":
         geoms = [shape(feat["geometry"]) for feat in geojson.get("features") or [] if feat.get("geometry")]
         if not geoms:
-            raise ValueError("GeoJSON sin geometría")
+            raise UserError("GeoJSON sin geometría")
         merged = unary_union(geoms)
         if merged.geom_type == "GeometryCollection":
             polys = [g for g in merged.geoms if g.geom_type in {"Polygon", "MultiPolygon"}]
             if not polys:
-                raise ValueError("GeoJSON sin polígonos")
+                raise UserError("GeoJSON sin polígonos")
             merged = unary_union(polys)
         return mapping(merged)
     return geojson
@@ -82,7 +83,7 @@ def parse_uploaded_geometry(raw: bytes, filename: str = "") -> dict:
         return _parse_kml_polygon(text)
     data = json.loads(text)
     if not isinstance(data, dict):
-        raise ValueError("GeoJSON inválido")
+        raise UserError("GeoJSON inválido")
     return as_geometry(data)
 
 
@@ -101,7 +102,7 @@ def _parse_kml_polygon(text: str) -> dict:
         if len(pts) >= 4:
             rings.append(pts)
     if not rings:
-        raise ValueError("KML sin polígono")
+        raise UserError("KML sin polígono")
     if len(rings) == 1:
         return {"type": "Polygon", "coordinates": [rings[0]]}
     return {"type": "MultiPolygon", "coordinates": [[ring] for ring in rings]}

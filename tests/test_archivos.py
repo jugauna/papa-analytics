@@ -1,19 +1,8 @@
 """TC-02: /files sirve los rasters de los proyectos y nada más."""
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.core.config import settings
 from app.services.auth import file_access_token
-
-
-@pytest.fixture
-def client(monkeypatch):
-    monkeypatch.setattr(settings, "backup_keep", 0)
-    from app.main import app
-
-    with TestClient(app) as test_client:
-        yield test_client
 
 
 def _get(client, path):

@@ -13,6 +13,7 @@ from shapely.ops import transform, unary_union
 from pyproj import Transformer
 
 from app.services.zonal import area_from_geojson, as_geometry
+from app.core.errors import UserError
 
 SOIL_MAX = 0.02
 NDVI_SOIL = 0.2
@@ -39,14 +40,14 @@ def _to_src_geom(geojson: dict, crs) -> dict:
     return transform_geom("EPSG:4326", crs, geom)
 
 
-def _to_wgs84_mapping(geom, crs) -> dict:
+def to_wgs84_mapping(geom, crs) -> dict:
     if not crs or str(crs) in {"EPSG:4326", "OGC:CRS84"}:
         return mapping(geom)
     transformer = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
     return mapping(transform(transformer.transform, geom))
 
 
-def _read_sample(src: rasterio.io.DatasetReader, max_dim: int = MAX_DIM):
+def read_sample(src: rasterio.io.DatasetReader, max_dim: int = MAX_DIM):
     out_h = min(src.height, max_dim)
     out_w = max(1, int(round(src.width * out_h / max(src.height, 1))))
     scale_x = src.width / out_w
@@ -81,7 +82,7 @@ def _soil_cut(finite: np.ndarray, kind: str) -> float:
 
 def index_breaks(values: np.ndarray, kind: str = "vari") -> list[float]:
     if kind not in INDEX_KINDS:
-        raise ValueError(f"Índice no soportado: {kind}")
+        raise UserError(f"Índice no soportado: {kind}")
     finite = values[np.isfinite(values)]
     fixed = SOIL_FIXED[kind]
     if finite.size == 0:
@@ -177,7 +178,7 @@ def _zones_from_classes(
             continue
         if simplify > 0:
             merged = merged.simplify(simplify, preserve_topology=True)
-        wgs = _to_wgs84_mapping(merged, src.crs)
+        wgs = to_wgs84_mapping(merged, src.crs)
         area_m2, area_ha = area_from_geojson(wgs)
         if area_m2 < MIN_AREA_M2:
             continue
@@ -202,13 +203,13 @@ def _zones_from_classes(
 
 def auto_index_zones(path: str | Path, kind: str = "vari", clip: dict | None = None) -> list[dict]:
     if kind not in INDEX_KINDS:
-        raise ValueError(f"Índice no soportado: {kind}")
+        raise UserError(f"Índice no soportado: {kind}")
     label = INDEX_LABELS[kind]
     with rasterio.open(path) as src:
-        data, tfm, _, _ = _read_sample(src)
+        data, tfm, _, _ = read_sample(src)
         valid = clip_mask(src, data, tfm, clip)
         if not np.any(valid):
-            raise ValueError(f"No hay píxeles {label} dentro del lote")
+            raise UserError(f"No hay píxeles {label} dentro del lote")
         breaks = index_breaks(data[valid], kind)
         return _zones_from_classes(
             src, data, valid, tfm, VARI_CLASSES, breaks, index_label=label
@@ -242,17 +243,17 @@ def _reading_breaks(key: str, values: np.ndarray) -> list[float]:
 
 def reading_zones(vari_path: str | Path, key: str, clip: dict | None = None) -> list[dict]:
     if key not in READINGS:
-        raise ValueError(f"Lectura no soportada: {key}")
+        raise UserError(f"Lectura no soportada: {key}")
     path = Path(vari_path)
     with rasterio.open(path) as src:
-        data, tfm, _, _ = _read_sample(src)
+        data, tfm, _, _ = read_sample(src)
         valid = clip_mask(src, data, tfm, clip)
         if not np.any(valid):
-            raise ValueError("No hay píxeles VARI dentro del lote")
+            raise UserError("No hay píxeles VARI dentro del lote")
         breaks = _reading_breaks(key, data[valid])
         classes = READINGS[key]
         if len(breaks) != len(classes) + 1:
-            raise ValueError("Los cortes de la lectura no coinciden con las clases")
+            raise UserError("Los cortes de la lectura no coinciden con las clases")
         return _zones_from_classes(
             src, data, valid, tfm, classes, breaks, READING_TITLES[key]
         )
@@ -260,16 +261,16 @@ def reading_zones(vari_path: str | Path, key: str, clip: dict | None = None) -> 
 
 def auto_boundary(raster_path: str | Path, kind: str = "vari") -> dict:
     if kind not in INDEX_KINDS:
-        raise ValueError(f"Índice no soportado: {kind}")
+        raise UserError(f"Índice no soportado: {kind}")
     label = INDEX_LABELS[kind]
     with rasterio.open(raster_path) as src:
-        data, tfm, _, _ = _read_sample(src)
+        data, tfm, _, _ = read_sample(src)
         valid = clip_mask(src, data, tfm, None)
         finite = data[valid]
         soil = _soil_cut(finite, kind) if finite.size else (SOIL_FIXED[kind] or 0.0)
         veg = valid & np.isfinite(data) & (data >= soil)
         if not np.any(veg):
-            raise ValueError("No hay vegetación para delimitar el lote")
+            raise UserError("No hay vegetación para delimitar el lote")
         mask = veg.astype(np.uint8)
         geoms = [
             shape(geom)
@@ -277,7 +278,7 @@ def auto_boundary(raster_path: str | Path, kind: str = "vari") -> dict:
             if int(val) == 1
         ]
         if not geoms:
-            raise ValueError("No hay vegetación para delimitar el lote")
+            raise UserError("No hay vegetación para delimitar el lote")
         merged = max(geoms, key=lambda geom: geom.area)
         px = abs(tfm.a)
         py = abs(tfm.e)
@@ -285,15 +286,15 @@ def auto_boundary(raster_path: str | Path, kind: str = "vari") -> dict:
         if simplify > 0:
             merged = merged.simplify(simplify, preserve_topology=True)
         if merged.is_empty:
-            raise ValueError("No hay vegetación para delimitar el lote")
+            raise UserError("No hay vegetación para delimitar el lote")
         if merged.geom_type == "MultiPolygon":
             merged = max(merged.geoms, key=lambda geom: geom.area)
         if merged.geom_type == "Polygon" and merged.interiors:
             merged = Polygon(merged.exterior)
-        wgs = _to_wgs84_mapping(merged, src.crs)
+        wgs = to_wgs84_mapping(merged, src.crs)
         area_m2, area_ha = area_from_geojson(wgs)
         if area_m2 < MIN_AREA_M2:
-            raise ValueError("El polígono de vegetación es demasiado chico")
+            raise UserError("El polígono de vegetación es demasiado chico")
         return {
             "name": "LOTE",
             "role": "boundary",

@@ -9,6 +9,7 @@ from typing import BinaryIO
 
 from app.core.config import settings
 from app.services.odm import IMAGE_EXTS, count_by_sensor
+from app.core.errors import UserError
 
 FLIGHT_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{1,79}$")
 DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
@@ -31,7 +32,7 @@ def mosaicos_root() -> Path:
 def slugify(name: str) -> str:
     text = (name or "").strip().replace(" ", "-")
     if not FLIGHT_RE.match(text):
-        raise ValueError("Nombre: 2–80 caracteres (letras, números, . _ -), sin espacios")
+        raise UserError("Nombre: 2–80 caracteres (letras, números, . _ -), sin espacios")
     return text
 
 
@@ -39,17 +40,17 @@ def resolve_flight(name: str) -> Path:
     root = flights_root()
     target = (root / slugify(name)).resolve()
     if root not in target.parents and target != root:
-        raise ValueError("La carpeta tiene que estar dentro del Depósito")
+        raise UserError("La carpeta tiene que estar dentro del Depósito")
     return target
 
 
 def safe_filename(name: str) -> str:
     filename = Path(name or "archivo").name
     if filename in {"", ".", ".."} or "/" in filename or "\\" in filename:
-        raise ValueError("Nombre de archivo inválido")
+        raise UserError("Nombre de archivo inválido")
     suffix = Path(filename).suffix.lower()
     if suffix not in ALLOWED_EXTS:
-        raise ValueError(f"Tipo no permitido: {suffix or 'sin extensión'}")
+        raise UserError(f"Tipo no permitido: {suffix or 'sin extensión'}")
     return filename
 
 
@@ -121,7 +122,7 @@ def save_flight_file(name: str, filename: str, source: BinaryIO, overwrite: bool
     size = source.tell()
     source.seek(0)
     if size > MAX_FILE_BYTES:
-        raise ValueError("El archivo supera 90 MB. Subilo suelto, no en ZIP.")
+        raise UserError("El archivo supera 90 MB. Subilo suelto, no en ZIP.")
     path = resolve_flight(name)
     if not path.is_dir():
         raise FileNotFoundError(f"No existe el vuelo {name}")
@@ -143,7 +144,7 @@ def delete_flight(name: str) -> dict:
     root = flights_root()
     path = resolve_flight(name)
     if path == root:
-        raise ValueError("No se puede borrar la raíz del Depósito")
+        raise UserError("No se puede borrar la raíz del Depósito")
     if not path.is_dir():
         raise FileNotFoundError(f"No existe el vuelo {name}")
     summary = flight_summary(path)

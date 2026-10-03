@@ -1,18 +1,15 @@
-import json
-import re
-import uuid
 from pathlib import Path
 from shutil import copyfileobj, rmtree
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
-from starlette.background import BackgroundTask
 from sqlalchemy.orm import Session, selectinload
+from starlette.background import BackgroundTask
 
 from app.api.deps import get_current_user, get_project, require_editor
 from app.core.config import settings
-from app.core.db import SessionLocal, get_db
-from app.models import Layer, Project, User, Zone
+from app.core.db import get_db
+from app.models import Project, User, Zone
 from app.schemas import (
     HistogramOut,
     IndexRequest,
@@ -26,32 +23,26 @@ from app.schemas import (
     TaskStartOut,
     WeatherOut,
 )
+from app.services.background import get_task, start_task
 from app.services.cog import project_dir, to_cog
+from app.services.cultivo import analysis_geometry
 from app.services.downloads import download_name
-from app.services.flight import as_utc, duration_seconds, ensure_project_context, format_art, format_duration, weather_dict
-from app.services.indices import compute_index, histogram
+from app.services.flight import as_utc, duration_seconds, ensure_project_context, weather_dict
+from app.services.indices import histogram
+from app.services.informe import save_report_inputs, write_report
 from app.services.layers import (
     KIND_FILES,
     adopt_shared_rasters,
-    extra_qs,
+    check_index_request,
+    compute_indices,
     fill_missing_layer_stats,
     layer_out,
     upsert_layer,
 )
-from app.services.pdf import (
-    CultivoReport,
-    _decode_image,
-    _fetch_preview,
-    _weather_line,
-    build_layer_pages,
-    build_report,
-    curve_png,
-)
 from app.services.sample_raster import write_sample_field
+from app.services.seguimiento import apply_dose_product, assign_field
 from app.services.weather import normalize_sky
-from app.services.zoning import INDEX_LABELS
-from app.services.cultivo import analysis_geometry
-from app.services.background import get_task, start_task
+
 router = APIRouter(dependencies=[Depends(get_current_user)])
 
 
@@ -97,6 +88,18 @@ def _detail(project: Project, titiler_public: str) -> ProjectDetail:
     )
 
 
+def _with_children(db: Session, project_id: str) -> Project:
+    project = (
+        db.query(Project)
+        .options(selectinload(Project.layers), selectinload(Project.zones))
+        .filter(Project.id == project_id)
+        .one_or_none()
+    )
+    if not project:
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado")
+    return project
+
+
 @router.get("", response_model=list[ProjectOut])
 def list_projects(db: Session = Depends(get_db)):
     projects = (
@@ -126,14 +129,7 @@ def get_project_detail(
     titiler: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
-    project = (
-        db.query(Project)
-        .options(selectinload(Project.layers), selectinload(Project.zones))
-        .filter(Project.id == project_id)
-        .one_or_none()
-    )
-    if not project:
-        raise HTTPException(status_code=404, detail="Proyecto no encontrado")
+    project = _with_children(db, project_id)
     project = ensure_project_context(db, project)
     adopt_shared_rasters(db, project.id)
     db.expire(project, ["layers"])
@@ -158,11 +154,7 @@ def update_project(
     if payload.buffer_m is not None:
         project.buffer_m = max(0.0, min(80.0, float(payload.buffer_m)))
     if payload.field_name is not None:
-        from app.api.cultivo import assign_field
-
         assign_field(db, project, payload.field_name)
-    from app.api.cultivo import apply_dose_product
-
     apply_dose_product(
         project, payload.dose_product, payload.dose_unit, payload.dose_price, payload.model_fields_set
     )
@@ -239,42 +231,7 @@ def create_sample(
     upsert_layer(db, project.id, "orthomosaic", rgb, "muestra_ortomosaico.tif")
     upsert_layer(db, project.id, "dsm", dsm, "muestra_dsm.tif")
     db.commit()
-    project = (
-        db.query(Project)
-        .options(selectinload(Project.layers), selectinload(Project.zones))
-        .filter(Project.id == project.id)
-        .one()
-    )
-    return _detail(project, _titiler_public(titiler))
-
-
-def _compute_indices(project_id: str, kinds: list[str]) -> list[dict]:
-    db = SessionLocal()
-    try:
-        project = get_project(db, project_id)
-        rgb = next((layer for layer in project.layers if layer.kind == "orthomosaic"), None)
-        ms = next((layer for layer in project.layers if layer.kind == "multispectral"), None)
-        folder = project_dir(settings.data_dir, project.id)
-        created: list[Layer] = []
-        for kind in kinds:
-            if kind in {"ndvi", "ndre"}:
-                if not ms:
-                    raise HTTPException(status_code=400, detail="Hace falta el ortomosaico multiespectral")
-                source = ms.cog_path
-            elif kind in {"vari", "tgi"}:
-                if not rgb:
-                    raise HTTPException(status_code=400, detail="Importá un ortomosaico RGB primero")
-                source = rgb.cog_path
-            else:
-                raise HTTPException(status_code=400, detail=f"Índice no soportado: {kind}")
-            cog_path = compute_index(source, folder / KIND_FILES[kind], kind)
-            created.append(upsert_layer(db, project.id, kind, cog_path, KIND_FILES[kind]))
-        db.commit()
-        for layer in created:
-            db.refresh(layer)
-        return [layer_out(layer).model_dump(mode="json") for layer in created]
-    finally:
-        db.close()
+    return _detail(_with_children(db, project.id), _titiler_public(titiler))
 
 
 @router.post("/{project_id}/indices", response_model=TaskStartOut)
@@ -285,33 +242,22 @@ def generate_indices(
     _: User = Depends(require_editor),
 ):
     project = get_project(db, project_id)
-    rgb = next((layer for layer in project.layers if layer.kind == "orthomosaic"), None)
-    ms = next((layer for layer in project.layers if layer.kind == "multispectral"), None)
-    wanted = [k.lower() for k in payload.indices] or ["vari"]
-    for kind in wanted:
-        if kind in {"ndvi", "ndre"} and not ms:
-            raise HTTPException(status_code=400, detail="Hace falta el ortomosaico multiespectral")
-        if kind in {"vari", "tgi"} and not rgb:
-            raise HTTPException(status_code=400, detail="Importá un ortomosaico RGB primero")
-        if kind not in {"vari", "tgi", "ndvi", "ndre"}:
-            raise HTTPException(status_code=400, detail=f"Índice no soportado: {kind}")
-    kinds = list(wanted)
+    kinds = check_index_request(project, payload.indices)
     project_id = project.id
-    task = start_task(project_id, lambda: _compute_indices(project_id, kinds))
+    task = start_task(project_id, lambda: compute_indices(project_id, kinds))
     return TaskStartOut(id=task.id, status=task.status)
 
 
 @router.get("/{project_id}/tasks/{task_id}", response_model=TaskOut)
 def project_task(project_id: str, task_id: str):
-    task = get_task(project_id, task_id)
-    return TaskOut(id=task.id, status=task.status, message=task.message, result=task.result)
+    return TaskOut(**get_task(project_id, task_id))
 
 
 @router.get("/{project_id}/layers/{kind}/histogram", response_model=HistogramOut)
 def layer_histogram(
     project_id: str,
     kind: str,
-    bins: int = 48,
+    bins: int = Query(48, ge=4, le=256),
     vmin: float | None = None,
     vmax: float | None = None,
     db: Session = Depends(get_db),
@@ -320,191 +266,28 @@ def layer_histogram(
     layer = next((item for item in project.layers if item.kind == kind), None)
     if not layer:
         raise HTTPException(status_code=404, detail="Capa no encontrada")
-    boundary = (
-        db.query(Zone)
-        .filter(Zone.project_id == project_id, Zone.role == "boundary")
-        .one_or_none()
-    )
     zones = db.query(Zone).filter(Zone.project_id == project_id).all()
-    try:
-        clip = analysis_geometry(zones, project.buffer_m or 0) if boundary else None
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    has_lot = any(zone.role == "boundary" for zone in zones)
+    clip = analysis_geometry(zones, project.buffer_m or 0) if has_lot else None
     data = histogram(layer.cog_path, bins=bins, vmin=vmin, vmax=vmax, clip=clip)
     return HistogramOut(kind=kind, **data)
 
 
-def _kind_in_text(text: str) -> str:
-    for kind, label in INDEX_LABELS.items():
-        if re.search(rf"\b{re.escape(label)}\b", text or ""):
-            return kind
-    return ""
-
-
-def _pick_index(project: Project, zones: list[Zone], requested: str) -> tuple[Layer | None, str]:
-    by_kind = {layer.kind: layer for layer in project.layers}
-    counts: dict[str, int] = {}
-    for zone in zones:
-        if (zone.role or "") != "vari_class":
-            continue
-        kind = _kind_in_text(zone.description or "")
-        if kind:
-            counts[kind] = counts.get(kind, 0) + 1
-    zone_kind = max(counts, key=counts.get) if counts else ""
-    if zone_kind and zone_kind in by_kind:
-        return by_kind[zone_kind], zone_kind
-    wanted = (requested or "").lower()
-    if wanted in INDEX_LABELS and wanted in by_kind:
-        return by_kind[wanted], wanted
-    for kind in ("ndvi", "ndre", "vari", "tgi"):
-        if kind in by_kind:
-            return by_kind[kind], kind
-    return None, ""
-
-
-def _zone_tipo(zone: Zone, index_kind: str) -> str:
-    role = zone.role or "annotation"
-    if role == "boundary":
-        return "Lote"
-    if role != "vari_class":
-        return "Área"
-    kind = _kind_in_text(zone.description or "") or index_kind
-    label = INDEX_LABELS.get(kind, "")
-    return f"Zona {label}" if label else "Zona"
-
-
-def _cultivo_report(db: Session, project: Project, zones: list[Zone], samples_per_zone: int) -> CultivoReport:
-    from app.api.cultivo import cultivo_payload
-    from app.services.muestreo import sample_points
-
-    crop = cultivo_payload(db, project)
-    report = CultivoReport(
-        product=crop.dose_product,
-        unit=crop.dose_unit,
-        price=crop.dose_price,
-        dose_total=crop.dose_total,
-        cost=crop.dose_cost,
-        cost_ha=crop.dose_cost_ha,
-    )
-    # La tabla de dosis va solo si alguna zona tiene dosis cargada.
-    if any(line.dose for line in crop.doses):
-        report.dose_rows = [line.model_dump() for line in crop.doses]
-    report.curve = curve_png([flight.model_dump() for flight in crop.flights])
-    if samples_per_zone:
-        try:
-            report.samples = sample_points(zones, project.buffer_m or 0, samples_per_zone)
-        except ValueError:
-            report.samples = []
-    return report
-
-
 @router.post("/{project_id}/reports/pdf")
-def create_report(project_id: str, payload: ReportRequest, db: Session = Depends(get_db)):
+def create_report(
+    project_id: str,
+    payload: ReportRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
     project = get_project(db, project_id)
-    project = ensure_project_context(db, project)
-    if payload.weather_sky is not None:
-        project.weather_sky = normalize_sky(payload.weather_sky)
-        db.add(project)
-        db.commit()
-        db.refresh(project)
-    if payload.notes:
-        project.notes = payload.notes
-        db.add(project)
-        db.commit()
-
-    zones = db.query(Zone).filter(Zone.project_id == project.id).all()
-    index_layer, index_kind = _pick_index(project, zones, payload.index_kind)
-    rgb = next((layer for layer in project.layers if layer.kind == "orthomosaic"), None)
-    dsm = next((layer for layer in project.layers if layer.kind == "dsm"), None)
-    boundary = next((z for z in zones if z.role == "boundary"), None)
-    try:
-        clip = analysis_geometry(zones, project.buffer_m or 0) if boundary else None
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    zone_rows = []
-    for zone in zones:
-        role = zone.role or "annotation"
-        zone_rows.append(
-            {
-                "name": zone.name,
-                "role": role,
-                "tipo": _zone_tipo(zone, index_kind),
-                "area_ha": zone.area_ha,
-                "area_m2": zone.area_m2,
-                "color": zone.color,
-                "stats": {},
-            }
-        )
-
-    from app.services.cog import titiler_file_url
-
-    def _preview(layer, extra: str) -> bytes | None:
-        return _fetch_preview(
-            settings.titiler_internal_url,
-            titiler_file_url(settings.backend_public_url, project.id, Path(layer.cog_path).name),
-            extra,
-        )
-
-    rgb_preview = _preview(rgb, extra_qs(rgb)) if payload.include_rgb and rgb else None
-    same_index = (payload.index_kind or "").lower() == index_kind
-    index_extra = extra_qs(index_layer) if index_layer else ""
-    if index_layer and same_index and payload.vari_min is not None and payload.vari_max is not None:
-        index_extra = f"rescale={payload.vari_min},{payload.vari_max}&colormap_name={payload.colormap or 'rdylgn'}"
-    vari_preview = _preview(index_layer, index_extra) if payload.include_vari and index_layer else None
-    dsm_preview = _preview(dsm, extra_qs(dsm)) if payload.include_dsm and dsm else None
-
-    class_zones = [z for z in zones if z.role == "vari_class"]
-    total_ha = (
-        boundary.area_ha
-        if boundary
-        else sum(z.area_ha for z in class_zones)
-        if class_zones
-        else sum(z.area_ha for z in zones)
-    )
-    pages = build_layer_pages(
-        rgb=rgb,
-        vari=index_layer,
-        dsm=dsm,
-        index_kind=index_kind,
-        include_rgb=payload.include_rgb,
-        include_vari=payload.include_vari,
-        include_dsm=payload.include_dsm,
-        rgb_preview=rgb_preview,
-        vari_preview=vari_preview,
-        dsm_preview=dsm_preview,
-        zone_ha=total_ha,
-        vari_min=payload.vari_min if same_index else None,
-        vari_max=payload.vari_max if same_index else None,
-        clip=clip,
-        class_zones=class_zones,
-    )
-    weather = weather_dict(project)
-    # Nombre único: dos informes del mismo proyecto a la vez no se pisan.
-    dest = settings.reports_dir / f"{project.id}-{uuid.uuid4().hex[:12]}.pdf"
-    build_report(
-        dest,
-        project_name=project.name,
-        notes=payload.notes,
-        total_ha=total_ha,
-        zones=zone_rows,
-        rgb_image=payload.rgb_image,
-        vari_image=payload.vari_image,
-        rgb_preview=rgb_preview,
-        vari_preview=vari_preview,
-        vari_cog=index_layer.cog_path if index_layer else None,
-        acquired=format_art(project.flight_started_at),
-        duration=format_duration(duration_seconds(project)),
-        weather_line=_weather_line(weather, project.weather_sky),
-        layers=pages,
-        zone_image=_decode_image(payload.rgb_image or payload.vari_image),
-        index_kind=index_kind,
-        cultivo=_cultivo_report(db, project, zones, payload.samples_per_zone),
-    )
-    filename = download_name(project.name, "pdf")
+    # El visor baja el informe pero no cambia las notas ni el cielo guardados.
+    if user.role in {"admin", "editor"}:
+        save_report_inputs(db, project, payload)
+    dest = write_report(db, project, payload)
     return FileResponse(
         dest,
         media_type="application/pdf",
-        filename=filename,
+        filename=download_name(project.name, "pdf"),
         background=BackgroundTask(dest.unlink, missing_ok=True),
     )

@@ -29,7 +29,7 @@ ACCENT = HexColor("#0f766e")
 FOOT = HexColor("#3f3f46")
 
 
-def _decode_image(data: str | None) -> io.BytesIO | None:
+def decode_image(data: str | None) -> io.BytesIO | None:
     if not data:
         return None
     raw = data.split(",", 1)[1] if "," in data else data
@@ -39,7 +39,7 @@ def _decode_image(data: str | None) -> io.BytesIO | None:
         return None
 
 
-def _fetch_preview(titiler_url: str, file_url: str, extra: str = "") -> io.BytesIO | None:
+def fetch_preview(titiler_url: str, file_url: str, extra: str = "") -> io.BytesIO | None:
     if not file_url:
         return None
     extra = extra.replace("bidx=1,2,3", "bidx=1&bidx=2&bidx=3")
@@ -119,7 +119,7 @@ def _center_text(lat: float | None, lon: float | None) -> str:
     return f"{lat:.7f}, {lon:.7f} (WGS84)"
 
 
-def _weather_line(weather: dict | None, sky: str = "") -> str:
+def weather_line(weather: dict | None, sky: str = "") -> str:
     if not weather and not sky:
         return "Sin datos de clima"
     parts = []
@@ -722,7 +722,7 @@ def build_report(
         contact=settings.report_contact,
         layers=layers or [],
         zones=zones,
-        zone_image=zone_image or _decode_image(rgb_image) or _decode_image(vari_image),
+        zone_image=zone_image or decode_image(rgb_image) or decode_image(vari_image),
         total_zone_ha=total_ha,
         reference=reference_lines(index_kind),
         cultivo=cultivo,
@@ -734,7 +734,7 @@ def build_report(
                 LayerPage(
                     title="Ortomosaico",
                     kind="orthomosaic",
-                    image=_decode_image(rgb_image) or rgb_preview,
+                    image=decode_image(rgb_image) or rgb_preview,
                     area_ha=total_ha,
                     center=(None, None),
                     gsd=None,
@@ -748,7 +748,7 @@ def build_report(
                 LayerPage(
                     title=label,
                     kind=index_kind or "vari",
-                    image=_decode_image(vari_image) or vari_preview,
+                    image=decode_image(vari_image) or vari_preview,
                     area_ha=total_ha,
                     center=(None, None),
                     gsd=gsd_cm(vari_cog),

@@ -80,21 +80,21 @@ def _flight(buffer_m=0.0, canopy_key=None):
 
 
 def test_la_canopia_vale_mientras_no_cambie_el_lote():
-    from app.api.cultivo import _flight_point
+    from app.services.seguimiento import flight_point as _flight_point
 
     point, stale = _flight_point(_flight(canopy_key="actual"))
     assert point.canopy_pct == 55.0 and not stale
 
 
 def test_la_canopia_vence_si_cambia_el_margen():
-    from app.api.cultivo import _flight_point
+    from app.services.seguimiento import flight_point as _flight_point
 
     point, stale = _flight_point(_flight(buffer_m=10, canopy_key="actual"))
     assert point.canopy_pct is None and stale
 
 
 def test_la_canopia_vieja_sin_huella_se_vuelve_a_medir():
-    from app.api.cultivo import _flight_point
+    from app.services.seguimiento import flight_point as _flight_point
 
     point, stale = _flight_point(_flight())
     assert point.canopy_pct is None and stale

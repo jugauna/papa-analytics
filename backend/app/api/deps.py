@@ -5,8 +5,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.db import get_db
-from app.models import Project, User
+from app.models import User
 from app.services.auth import session_user, touch_session
+from app.services.store import load_project
 
 COOKIE_KWARGS = {
     "httponly": True,
@@ -17,11 +18,7 @@ COOKIE_KWARGS = {
 }
 
 
-def get_project(db: Session, project_id: str) -> Project:
-    project = db.get(Project, project_id)
-    if not project:
-        raise HTTPException(status_code=404, detail="Proyecto no encontrado")
-    return project
+get_project = load_project
 
 
 def get_current_user(request: Request, db: Session = Depends(get_db)):

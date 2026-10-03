@@ -643,7 +643,8 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   async function exportPdf() {
     setBusy("Generando PDF…");
     try {
-      await api.updateProject(projectId, { notes });
+      // El visor baja el informe con sus notas, pero no las guarda en el proyecto.
+      if (canEdit) await api.updateProject(projectId, { notes });
       const blob = await api.reportPdf(projectId, {
         notes,
         include_rgb: true,

@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 import httpx
 
 from app.core.config import settings
+from app.core.errors import UserError
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".tif", ".tiff", ".png"}
 # DJI Mavic 3M: RGB = *_D.JPG, bandas = *_MS_G|R|RE|NIR.TIF. No se pueden coser juntas.
@@ -152,7 +153,7 @@ def resolve_incoming(name: str) -> Path:
     incoming.mkdir(parents=True, exist_ok=True)
     target = (incoming / name).resolve()
     if incoming not in target.parents and target != incoming:
-        raise ValueError("La carpeta tiene que estar dentro de data/incoming")
+        raise UserError("La carpeta tiene que estar dentro de data/incoming")
     if not target.exists():
         raise FileNotFoundError(f"No existe data/incoming/{name}")
     return target

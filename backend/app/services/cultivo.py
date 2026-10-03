@@ -11,7 +11,6 @@ from pathlib import Path
 import numpy as np
 import rasterio
 import shapefile
-from pyproj import CRS, Transformer
 from rasterio.enums import Resampling
 from rasterio.features import shapes
 from rasterio.warp import reproject
@@ -20,23 +19,20 @@ from shapely.ops import transform, unary_union
 
 from app.models import Project, Zone
 from app.services.cog import to_cog
+from app.services.geo import local_projection
 from app.services.zonal import area_from_geojson, as_geometry
-from app.services.zoning import INDEX_LABELS, SOIL_FIXED, _read_sample, _to_wgs84_mapping, clip_mask
+from app.services.zoning import INDEX_LABELS, SOIL_FIXED, read_sample, to_wgs84_mapping, clip_mask
+from app.core.errors import UserError
 
 STILL_GREEN_NDRE = 0.2
 WGS84_PRJ = 'GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]]'
 
 
 def _shrink(geom, meters: float):
-    centroid = geom.centroid
-    local = CRS.from_proj4(
-        f"+proj=aeqd +lat_0={centroid.y} +lon_0={centroid.x} +datum=WGS84 +units=m"
-    )
-    forward = Transformer.from_crs("EPSG:4326", local, always_xy=True).transform
-    inverse = Transformer.from_crs(local, "EPSG:4326", always_xy=True).transform
+    forward, inverse = local_projection(geom)
     shrunk = transform(inverse, transform(forward, geom).buffer(-abs(meters)))
     if shrunk.is_empty:
-        raise ValueError("El margen se come el lote. Usá menos metros.")
+        raise UserError("El margen se come el lote. Usá menos metros.")
     return shrunk
 
 
@@ -55,20 +51,20 @@ def analysis_geometry(zones: list[Zone], buffer_m: float = 0) -> dict | None:
     if holes:
         geom = geom.difference(unary_union(holes))
     if geom.is_empty:
-        raise ValueError("El lote efectivo quedó vacío. Revisá el margen y las exclusiones.")
+        raise UserError("El lote efectivo quedó vacío. Revisá el margen y las exclusiones.")
     return json.loads(json.dumps(geom.__geo_interface__))
 
 
 def canopy_percent(path: str | Path, kind: str, clip: dict | None) -> float:
     soil = SOIL_FIXED.get(kind)
     if soil is None:
-        raise ValueError("La canopia se mide con VARI o NDVI")
+        raise UserError("La canopia se mide con VARI o NDVI")
     with rasterio.open(path) as src:
-        data, tfm, _, _ = _read_sample(src)
+        data, tfm, _, _ = read_sample(src)
         valid = clip_mask(src, data, tfm, clip)
     total = int(valid.sum())
     if total == 0:
-        raise ValueError("No hay píxeles del lote para medir la canopia")
+        raise UserError("No hay píxeles del lote para medir la canopia")
     veg = int((valid & (data >= soil)).sum())
     return float(veg / total * 100.0)
 
@@ -76,10 +72,10 @@ def canopy_percent(path: str | Path, kind: str, clip: dict | None) -> float:
 def index_mean(path: str | Path, clip: dict | None) -> float:
     """Promedio del índice en el lote efectivo, suelo incluido."""
     with rasterio.open(path) as src:
-        data, tfm, _, _ = _read_sample(src)
+        data, tfm, _, _ = read_sample(src)
         valid = clip_mask(src, data, tfm, clip)
     if not valid.any():
-        raise ValueError("No hay píxeles del lote para el promedio")
+        raise UserError("No hay píxeles del lote para el promedio")
     return float(data[valid].mean())
 
 
@@ -91,7 +87,7 @@ def series_key(cog_path: str, file_bytes: int, clip: dict | None) -> str:
 
 def _aligned_pair(newer_path: str, older_path: str, clip: dict | None):
     with rasterio.open(newer_path) as newer:
-        data, tfm, _, _ = _read_sample(newer, max_dim=800)
+        data, tfm, _, _ = read_sample(newer, max_dim=800)
         valid = clip_mask(newer, data, tfm, clip)
         crs = newer.crs
     with rasterio.open(older_path) as older:
@@ -109,7 +105,7 @@ def _aligned_pair(newer_path: str, older_path: str, clip: dict | None):
         )
     both = valid & np.isfinite(data) & np.isfinite(aligned)
     if int(valid.sum()) == 0 or int(both.sum()) / max(int(valid.sum()), 1) < 0.02:
-        raise ValueError("Esos vuelos casi no se pisan. Compará fechas del mismo lote.")
+        raise UserError("Esos vuelos casi no se pisan. Compará fechas del mismo lote.")
     return data, aligned, both, tfm, crs
 
 
@@ -161,7 +157,7 @@ def desiccation(newer_path: str, older_path: str, clip: dict | None) -> dict:
         if parts:
             merged = unary_union(parts).buffer(0)
             if not merged.is_empty:
-                geom = _to_wgs84_mapping(merged, crs)
+                geom = to_wgs84_mapping(merged, crs)
                 _, area_ha = area_from_geojson(geom)
     return {
         "ndre_drop": drop,
@@ -176,7 +172,7 @@ def vra_zip(zones: list[Zone], price: float | None = None) -> bytes:
 
     classes = [zone for zone in zones if (zone.role or "") == "vari_class"]
     if not classes:
-        raise ValueError("Generá las zonas antes de exportar la dosis")
+        raise UserError("Generá las zonas antes de exportar la dosis")
     with tempfile.TemporaryDirectory() as folder:
         path = str(Path(folder) / "dosis")
         writer = shapefile.Writer(path, shapeType=shapefile.POLYGON)

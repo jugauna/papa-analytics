@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -12,12 +14,34 @@ from app.api.projects import router as projects_router
 from app.api.zones import router as zones_router
 from app.core.config import settings
 from app.core.db import SessionLocal, init_db
+from app.core.errors import UserError
 from app.services.auth import session_user, verify_file_token
+from app.services.background import fail_interrupted_tasks
 from app.services.backup import start_backups
 from app.services.odm import odm_available
 from app.services.odm_worker import resume_active_jobs
 
-app = FastAPI(title="Papa Analytics GIS", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    init_db()
+    settings.projects_dir.mkdir(parents=True, exist_ok=True)
+    settings.reports_dir.mkdir(parents=True, exist_ok=True)
+    settings.incoming_dir.mkdir(parents=True, exist_ok=True)
+    (settings.data_dir / "mosaicos").mkdir(parents=True, exist_ok=True)
+    fail_interrupted_tasks()
+    resume_active_jobs()
+    start_backups()
+    yield
+
+
+app = FastAPI(title="Papa Analytics GIS", version="0.1.0", lifespan=lifespan)
+
+
+@app.exception_handler(UserError)
+async def user_error(_: Request, exc: UserError):
+    return JSONResponse({"detail": str(exc)}, status_code=exc.status_code)
+
 
 _origins = [item.strip() for item in settings.cors_origins.split(",") if item.strip()]
 if not _origins or _origins == ["*"]:
@@ -48,17 +72,6 @@ class FileAuthMiddleware(BaseHTTPMiddleware):
 
 
 app.add_middleware(FileAuthMiddleware)
-
-
-@app.on_event("startup")
-def on_startup() -> None:
-    init_db()
-    settings.projects_dir.mkdir(parents=True, exist_ok=True)
-    settings.reports_dir.mkdir(parents=True, exist_ok=True)
-    settings.incoming_dir.mkdir(parents=True, exist_ok=True)
-    (settings.data_dir / "mosaicos").mkdir(parents=True, exist_ok=True)
-    resume_active_jobs()
-    start_backups()
 
 
 @app.get("/health")

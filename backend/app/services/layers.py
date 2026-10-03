@@ -4,6 +4,7 @@ import logging
 from pathlib import Path
 
 from app.core.config import settings
+from app.core.errors import UserError
 from app.models import Layer
 from app.schemas import LayerOut
 from app.services.cog import inspect_raster, titiler_file_url
@@ -164,3 +165,47 @@ def adopt_shared_rasters(db, project_id: str) -> None:
             log.warning("No se pudo registrar %s del proyecto %s", kind, project_id, exc_info=True)
     if changed:
         db.commit()
+
+
+RGB_INDICES = {"vari", "tgi"}
+MS_INDICES = {"ndvi", "ndre"}
+
+
+def check_index_request(project, kinds: list[str]) -> list[str]:
+    """Los índices pedidos, validados contra las capas que tiene el proyecto."""
+    has_rgb = any(layer.kind == "orthomosaic" for layer in project.layers)
+    has_ms = any(layer.kind == "multispectral" for layer in project.layers)
+    wanted = [k.lower() for k in kinds] or ["vari"]
+    for kind in wanted:
+        if kind not in RGB_INDICES | MS_INDICES:
+            raise UserError(f"Índice no soportado: {kind}")
+        if kind in MS_INDICES and not has_ms:
+            raise UserError("Hace falta el ortomosaico multiespectral")
+        if kind in RGB_INDICES and not has_rgb:
+            raise UserError("Importá un ortomosaico RGB primero")
+    return wanted
+
+
+def compute_indices(project_id: str, kinds: list[str]) -> list[dict]:
+    from app.core.db import SessionLocal
+    from app.services.cog import project_dir
+    from app.services.indices import compute_index
+    from app.services.store import load_project
+
+    db = SessionLocal()
+    try:
+        project = load_project(db, project_id)
+        check_index_request(project, kinds)
+        sources = {layer.kind: layer.cog_path for layer in project.layers}
+        folder = project_dir(settings.data_dir, project.id)
+        created: list[Layer] = []
+        for kind in kinds:
+            source = sources["multispectral" if kind in MS_INDICES else "orthomosaic"]
+            cog_path = compute_index(source, folder / KIND_FILES[kind], kind)
+            created.append(upsert_layer(db, project.id, kind, cog_path, KIND_FILES[kind]))
+        db.commit()
+        for layer in created:
+            db.refresh(layer)
+        return [layer_out(layer).model_dump(mode="json") for layer in created]
+    finally:
+        db.close()

@@ -12,6 +12,7 @@ from app.core.config import settings
 from fastapi import Request
 
 from app.models import AuthSession, LoginEvent, User
+from app.core.errors import UserError
 
 ROLES = ("admin", "editor", "visor")
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9._-]{3,40}$")
@@ -28,13 +29,13 @@ def normalize_username(value: str) -> str:
 def validate_username(value: str) -> str:
     username = normalize_username(value)
     if not USERNAME_RE.match(username):
-        raise ValueError("Usuario: 3–40 caracteres (letras, números, . _ -)")
+        raise UserError("Usuario: 3–40 caracteres (letras, números, . _ -)")
     return username
 
 
 def validate_password(value: str) -> str:
     if len(value or "") < 8:
-        raise ValueError("La contraseña debe tener al menos 8 caracteres")
+        raise UserError("La contraseña debe tener al menos 8 caracteres")
     return value
 
 
@@ -73,7 +74,7 @@ def get_user_by_username(db: Session, username: str) -> User | None:
 
 def create_user(db: Session, username: str, password: str, role: str = "editor") -> User:
     if role not in ROLES:
-        raise ValueError("Rol inválido")
+        raise UserError("Rol inválido")
     user = User(
         username=validate_username(username),
         password_hash=hash_password(validate_password(password)),
