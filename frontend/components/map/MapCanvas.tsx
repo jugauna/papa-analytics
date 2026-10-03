@@ -82,7 +82,12 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
   const zoneEdit = useRef<[number, number][] | null>(null);
   const dragged = useRef(false);
   const fittedId = useRef<string | null>(null);
+  // true desde el primer "load". isStyleLoaded() vuelve a false mientras bajan teselas y el
+  // "load" no se repite: esperar a ninguno de los dos dejaba cambios sin aplicar.
   const readyRef = useRef(false);
+  const applyRastersRef = useRef<() => void>(() => undefined);
+  const satelliteRef = useRef(satellite);
+  satelliteRef.current = satellite;
   const rulerRef = useRef(true);
   const draftRef = useRef(draftGeom);
   const zonesRef = useRef(zones);
@@ -286,6 +291,8 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
     map.on("load", () => {
       readyRef.current = true;
       addOverlayLayers(map, zonesRef.current, selectedRef.current, samplesRef.current);
+      map.setLayoutProperty("esri", "visibility", satelliteRef.current ? "visible" : "none");
+      applyRastersRef.current();
     });
 
     map.on("click", (e) => {
@@ -482,10 +489,6 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
     const map = mapRef.current;
     if (!map) return;
     const apply = () => {
-      if (!map.getLayer("zones-fill")) {
-        map.once("idle", apply);
-        return;
-      }
       applyRasterLayers(map, layers, visible, { opacity, curtain, variRange, colormap, solid, equalize, histogram, indexKind });
       const rgb = layers.find((l) => l.kind === "orthomosaic");
       if (rgb && fittedId.current !== rgb.id) {
@@ -499,8 +502,8 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
         fittedId.current = rgb.id;
       }
     };
-    if (map.isStyleLoaded() && readyRef.current) apply();
-    else map.once("load", apply);
+    applyRastersRef.current = apply;
+    if (readyRef.current) apply();
   }, [layers, visible, opacity, curtain, variRange, indexKind, colormap, solid, equalize, histogram]);
 
   useEffect(() => {
@@ -512,10 +515,8 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
-    const apply = () => map.setLayoutProperty("esri", "visibility", satellite ? "visible" : "none");
-    if (map.isStyleLoaded()) apply();
-    else map.once("load", apply);
+    if (!map || !readyRef.current) return;
+    map.setLayoutProperty("esri", "visibility", satellite ? "visible" : "none");
   }, [satellite]);
 
   useEffect(() => {

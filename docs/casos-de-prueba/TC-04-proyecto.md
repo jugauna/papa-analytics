@@ -13,3 +13,4 @@ Comprueba CU-04.
 9. Abrir un proyecto que ya tiene lote y zonas. Resultado: el lote y las zonas se ven en el mapa apenas carga, sin tocar nada.
 10. En Capas, apagar Ortomosaico, los índices, Lote y Zonas. Resultado: el mapa queda solo con el satelital; al prender Lote y Zonas vuelven. La zona elegida en Anotaciones se sigue viendo aunque su grupo esté apagado.
 11. Apagar Zonas y "Mapa base satelital", y recargar la página. Resultado: siguen apagados; al prenderlos vuelven.
+12. Con el mapa ya cargado, tildar y destildar "Mapa base satelital" varias veces, también mientras se hace zoom. Resultado: el fondo aparece y desaparece en el momento, cada vez.
