@@ -41,6 +41,7 @@ type Props = {
   histogram: Histogram | null;
   curtain?: number;
   samples?: SamplePoint[];
+  satellite?: boolean;
 };
 
 export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(function MapCanvas(
@@ -64,6 +65,7 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
     histogram,
     curtain = 0.75,
     samples = [],
+    satellite = true,
   },
   ref,
 ) {
@@ -507,6 +509,14 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
     (map.getSource("zones") as maplibregl.GeoJSONSource).setData(zonesFc(zones, selectedZoneId));
     refreshDraw();
   }, [zones, selectedZoneId]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const apply = () => map.setLayoutProperty("esri", "visibility", satellite ? "visible" : "none");
+    if (map.isStyleLoaded()) apply();
+    else map.once("load", apply);
+  }, [satellite]);
 
   useEffect(() => {
     const source = mapRef.current?.getSource("samples") as maplibregl.GeoJSONSource | undefined;

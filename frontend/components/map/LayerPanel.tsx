@@ -53,6 +53,8 @@ export function LayerPanel({
   canEdit = true,
   overlays = [],
   onToggleOverlay,
+  satellite = true,
+  onToggleSatellite,
   className = "",
 }: {
   layers: Layer[];
@@ -91,6 +93,8 @@ export function LayerPanel({
   className?: string;
   overlays?: Overlay[];
   onToggleOverlay?: (key: string) => void;
+  satellite?: boolean;
+  onToggleSatellite?: () => void;
 }) {
   if (showFlight) {
     const active = job && !["completed", "failed", "canceled"].includes(job.status);
@@ -353,6 +357,12 @@ export function LayerPanel({
                 </label>
               ))}
           </>
+        )}
+        {onToggleSatellite && (
+          <label className="mt-2 flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-zinc-400 hover:bg-ink-800">
+            <input type="checkbox" checked={satellite} onChange={onToggleSatellite} />
+            Mapa base satelital
+          </label>
         )}
       </div>
       <div className="space-y-2 border-t border-ink-700 p-3">

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { saveBlob } from "@/lib/download";
+import { readPref, writePref } from "@/lib/prefs";
 import { geodesicAreaM2, ringRadiusM } from "@/lib/geo";
 import type { AuthUser, DrawTool, Histogram, Layer, Project } from "@/lib/types";
 import { AppHeader } from "./AppHeader";
@@ -51,7 +52,13 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   });
   const [zoneKind, setZoneKind] = useState<IndexKind | null>(null);
   // Vectores apagados. El lote, las zonas y los puntos se ven salvo que se apaguen acá.
+  // Se recuerdan en este navegador, como "Zonas y lote" y "Mapa base satelital" en Papa Field.
   const [hiddenOverlays, setHiddenOverlays] = useState<Set<string>>(() => new Set());
+  const [satellite, setSatellite] = useState(true);
+  useEffect(() => {
+    setHiddenOverlays(new Set(readPref<string[]>("capas-ocultas", [])));
+    setSatellite(readPref("satelital", true));
+  }, []);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   const [histogram, setHistogram] = useState<Histogram | null>(null);
@@ -295,7 +302,13 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
+      writePref("capas-ocultas", Array.from(next));
       return next;
+    });
+  const toggleSatellite = () =>
+    setSatellite((on) => {
+      writePref("satelital", !on);
+      return !on;
     });
   // La zona elegida se sigue viendo aunque su grupo esté apagado, para poder editarla.
   const mapZones = zones.filter(
@@ -411,6 +424,8 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
             canEdit={canEdit}
             overlays={overlays}
             onToggleOverlay={toggleOverlay}
+            satellite={satellite}
+            onToggleSatellite={toggleSatellite}
           />
         </div>
 
@@ -449,6 +464,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
             histogram={histogram}
             curtain={crops.curtain}
             samples={hiddenOverlays.has("samples") ? [] : crops.samples}
+            satellite={satellite}
           />
           {!layerByKind.orthomosaic && (
             <EmptyMap

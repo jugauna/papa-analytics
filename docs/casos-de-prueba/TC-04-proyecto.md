@@ -12,3 +12,4 @@ Comprueba CU-04.
 8. En el proyecto del paso 6, cargar la fecha del vuelo en Info. Resultado: aparece en Info y en el Informe, el clima se completa para ese día y el vuelo entra en la curva del lote.
 9. Abrir un proyecto que ya tiene lote y zonas. Resultado: el lote y las zonas se ven en el mapa apenas carga, sin tocar nada.
 10. En Capas, apagar Ortomosaico, los índices, Lote y Zonas. Resultado: el mapa queda solo con el satelital; al prender Lote y Zonas vuelven. La zona elegida en Anotaciones se sigue viendo aunque su grupo esté apagado.
+11. Apagar Zonas y "Mapa base satelital", y recargar la página. Resultado: siguen apagados; al prenderlos vuelven.
