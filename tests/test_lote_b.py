@@ -124,3 +124,19 @@ def test_abrir_el_proyecto_no_vuelve_a_buscar_el_vuelo_enseguida(login, monkeypa
     for _ in range(3):
         assert client.get(f"/api/projects/{pid}").status_code == 200
     assert calls == [pid]
+
+
+def test_la_fecha_del_vuelo_se_carga_a_mano(login):
+    client = login("editor")
+    pid = client.post("/api/projects", json={"name": "GeoTIFF importado"}).json()["id"]
+    out = client.patch(f"/api/projects/{pid}", json={"flight_started_at": "2026-09-01T09:30:00-03:00"}).json()
+    assert out["flight_started_at"].startswith("2026-09-01T12:30:00")
+    db = SessionLocal()
+    project = db.get(Project, pid)
+    assert project.weather_json == "" and project.context_checked_at is None
+    db.close()
+    cleared = client.patch(f"/api/projects/{pid}", json={"flight_started_at": None}).json()
+    assert cleared["flight_started_at"] is None
+    # Un cambio de otra cosa no toca la fecha.
+    client.patch(f"/api/projects/{pid}", json={"flight_started_at": "2026-09-20T12:00:00Z"})
+    assert client.patch(f"/api/projects/{pid}", json={"notes": "x"}).json()["flight_started_at"].startswith("2026-09-20")

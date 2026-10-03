@@ -27,7 +27,7 @@ from app.services.background import get_task, start_task
 from app.services.cog import project_dir, to_cog
 from app.services.cultivo import analysis_geometry
 from app.services.downloads import download_name
-from app.services.flight import as_utc, duration_seconds, ensure_project_context, weather_dict
+from app.services.flight import as_utc, duration_seconds, ensure_project_context, set_flight_date, weather_dict
 from app.services.indices import histogram
 from app.services.informe import report_path, run_report, save_report_inputs
 from app.services.layers import (
@@ -155,6 +155,8 @@ def update_project(
         project.buffer_m = max(0.0, min(80.0, float(payload.buffer_m)))
     if payload.field_name is not None:
         assign_field(db, project, payload.field_name)
+    if "flight_started_at" in payload.model_fields_set:
+        set_flight_date(project, payload.flight_started_at)
     apply_dose_product(
         project, payload.dose_product, payload.dose_unit, payload.dose_price, payload.model_fields_set
     )

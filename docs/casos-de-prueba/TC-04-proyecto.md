@@ -9,3 +9,5 @@ Comprueba CU-04.
 5. Reiniciar el backend sin copias en `backups/`. Resultado: aparece un `papa-AAAAMMDD-HHMMSS.db` que abre con SQLite y tiene los proyectos de la galería.
 6. Importar un GeoTIFF en un proyecto nuevo, sin fotos propias. Resultado: el proyecto queda sin fecha de vuelo; no toma la de otra carpeta del Depósito.
 7. Abrir y cerrar varias veces un proyecto importado sin fotos. Resultado: abre rápido cada vez; no vuelve a buscar la fecha del vuelo en cada apertura.
+8. En el proyecto del paso 6, cargar la fecha del vuelo en Info. Resultado: aparece en Info y en el Informe, el clima se completa para ese día y el vuelo entra en la curva del lote.
+9. Abrir un proyecto que ya tiene lote y zonas. Resultado: el lote y las zonas se ven en el mapa apenas carga, sin tocar nada.

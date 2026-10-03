@@ -264,6 +264,14 @@ def ensure_project_context(db, project: Project) -> Project:
     return project
 
 
+def set_flight_date(project: Project, when: datetime | None) -> None:
+    """Fecha cargada a mano. Cambia el día, así que el clima se vuelve a buscar."""
+    project.flight_started_at = as_utc(when)
+    project.flight_ended_at = as_utc(when)
+    project.weather_json = ""
+    project.context_checked_at = None
+
+
 def weather_dict(project: Project) -> dict | None:
     if not project.weather_json:
         return None

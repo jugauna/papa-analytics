@@ -64,6 +64,8 @@ class ProjectUpdate(BaseModel):
     dose_product: str | None = Field(default=None, max_length=80)
     dose_unit: str | None = None
     dose_price: float | None = Field(default=None, ge=0)
+    # Fecha del vuelo cargada a mano: un GeoTIFF importado no trae fotos de dónde leerla.
+    flight_started_at: datetime | None = None
 
 
 class LayerOut(BaseModel):

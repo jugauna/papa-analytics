@@ -3,57 +3,41 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, geodesicAreaM2, ringRadiusM } from "@/lib/api";
-import type {
-  AuthUser,
-  DrawTool,
-  Histogram,
-  IncomingFolder,
-  Layer,
-  OdmJob,
-  OdmStatus,
-  Project,
-  Sensor,
-  Zone,
-  ZoneStats,
-  Cultivo,
-  SamplePoint,
-} from "@/lib/types";
-import { formatElapsed, jobElapsedSeconds } from "@/lib/time";
+import { api } from "@/lib/api";
+import { saveBlob } from "@/lib/download";
+import { geodesicAreaM2, ringRadiusM } from "@/lib/geo";
+import type { AuthUser, DrawTool, Histogram, Layer, Project } from "@/lib/types";
 import { AppHeader } from "./AppHeader";
-import { Inspector } from "./map/Inspector";
 import { CultivoPanel } from "./map/CultivoPanel";
+import { Inspector, type Tab } from "./map/Inspector";
+import type { IndexKind } from "./map/inspector/shared";
 import { LayerPanel } from "./map/LayerPanel";
+import { DrawToolbar, EmptyMap, StatusBars } from "./workspace/parts";
+import { useCultivo } from "./workspace/useCultivo";
+import { useOdmFlight } from "./workspace/useOdmFlight";
+import { useStatus } from "./workspace/useStatus";
+import { useZones } from "./workspace/useZones";
 
 const MapCanvas = dynamic(() => import("./map/MapCanvas").then((m) => m.MapCanvas), {
   ssr: false,
 });
 
-type CaptureHandle = {
-  capture: () => string | null;
-};
-
-type IndexKind = "vari" | "tgi" | "ndvi" | "ndre";
 const INDEX_KINDS: IndexKind[] = ["vari", "tgi", "ndvi", "ndre"];
-const INDEX_LABELS: Record<IndexKind, string> = {
-  vari: "VARI",
-  tgi: "TGI",
-  ndvi: "NDVI",
-  ndre: "NDRE",
-};
+const INDEX_LABELS: Record<IndexKind, string> = { vari: "VARI", tgi: "TGI", ndvi: "NDVI", ndre: "NDRE" };
 
 export function ProjectWorkspace({ projectId }: { projectId: string }) {
+  const { busy, setBusy, error, setError, run } = useStatus();
   const [project, setProject] = useState<Project | null>(null);
-  const [zones, setZones] = useState<Zone[]>([]);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState("");
-  const [indexStartedAt, setIndexStartedAt] = useState<number | null>(null);
-  const [cultivo, setCultivo] = useState<Cultivo | null>(null);
-  const [curtain, setCurtain] = useState(0.75);
-  const [samples, setSamples] = useState<SamplePoint[]>([]);
-  const [tab, setTab] = useState<"visual" | "anotaciones" | "info" | "reporte" | "cultivo">("visual");
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [tab, setTab] = useState<Tab>("visual");
   const [tool, setTool] = useState<DrawTool>("pan");
-  const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<null | "layers" | "inspect">(null);
+  const [indexStartedAt, setIndexStartedAt] = useState<number | null>(null);
+  const [clock, setClock] = useState(() => Date.now());
+  const mapRef = useRef<{ capture: () => string | null } | null>(null);
+  const canEdit = user?.role === "admin" || user?.role === "editor";
+
+  // Capas prendidas y el índice activo.
   const [opacity, setOpacity] = useState(1);
   const [visible, setVisible] = useState<Record<string, boolean>>({
     orthomosaic: true,
@@ -67,38 +51,24 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
   });
   const [zoneKind, setZoneKind] = useState<IndexKind | null>(null);
   const visibleRef = useRef(visible);
-  const [draftGeom, setDraftGeom] = useState<GeoJSON.Polygon | null>(null);
-  const [draftName, setDraftName] = useState("ÁREA");
-  const [draftColor, setDraftColor] = useState("#f472b6");
-  const [draftDesc, setDraftDesc] = useState("");
-  const [draftRole, setDraftRole] = useState<"annotation" | "exclusion">("annotation");
+  visibleRef.current = visible;
   const [histogram, setHistogram] = useState<Histogram | null>(null);
   const [variRange, setVariRange] = useState<[number, number]>([-0.4, 0.4]);
   const [colormap, setColormap] = useState("rdylgn");
   const [solid, setSolid] = useState(false);
   const [equalize, setEqualize] = useState(false);
-  const [stats, setStats] = useState<Record<string, ZoneStats>>({});
-  const [notes, setNotes] = useState("");
-  const [weatherSky, setWeatherSky] = useState("");
-  const [reportSamples, setReportSamples] = useState(0);
+
+  // Generar índices.
   const [showIndex, setShowIndex] = useState(false);
-  const [showFlight, setShowFlight] = useState(false);
   const [wantVari, setWantVari] = useState(true);
   const [wantTgi, setWantTgi] = useState(false);
   const [wantNdvi, setWantNdvi] = useState(false);
   const [wantNdre, setWantNdre] = useState(false);
-  const [odm, setOdm] = useState<OdmStatus | null>(null);
-  const [incoming, setIncoming] = useState<IncomingFolder[]>([]);
-  const [preset, setPreset] = useState("rapido");
-  const [sensor, setSensor] = useState<Sensor>("rgb");
-  const [selectedIncoming, setSelectedIncoming] = useState("");
-  const [flightFiles, setFlightFiles] = useState<File[]>([]);
-  const [job, setJob] = useState<OdmJob | null>(null);
-  const [clock, setClock] = useState(() => Date.now());
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [sheet, setSheet] = useState<null | "layers" | "inspect">(null);
-  const mapRef = useRef<CaptureHandle | null>(null);
-  const canEdit = user?.role === "admin" || user?.role === "editor";
+
+  // Informe.
+  const [notes, setNotes] = useState("");
+  const [weatherSky, setWeatherSky] = useState("");
+  const [reportSamples, setReportSamples] = useState(0);
 
   const layers = project?.layers ?? [];
   const layerByKind = useMemo(() => {
@@ -106,11 +76,11 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     for (const layer of layers) map[layer.kind] = layer;
     return map;
   }, [layers]);
-  visibleRef.current = visible;
   const activeKind: IndexKind | null =
     zoneKind && visible[zoneKind] && layerByKind[zoneKind]
       ? zoneKind
       : INDEX_KINDS.find((kind) => visible[kind] && layerByKind[kind]) ?? null;
+  const activeLayer = activeKind ? layerByKind[activeKind] : undefined;
 
   function trackVisible(
     updater: Record<string, boolean> | ((prev: Record<string, boolean>) => Record<string, boolean>),
@@ -123,6 +93,21 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     setVisible(next);
   }
 
+  const showIndexLayer = (kind: IndexKind) => {
+    setZoneKind(kind);
+    setVisible((v) => ({ ...v, [kind]: true }));
+  };
+
+  const zonesState = useZones({
+    projectId,
+    projectName: project?.name || "",
+    activeKind,
+    hasVari: Boolean(layerByKind.vari),
+    run,
+    ui: { setTab, setTool, closeSheet: () => setSheet(null), showIndex: showIndexLayer, setError },
+  });
+  const { zones } = zonesState;
+
   const load = useCallback(async () => {
     const [proj, z, crop] = await Promise.all([
       api.getProject(projectId),
@@ -130,14 +115,35 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
       api.cultivo(projectId).catch(() => null),
     ]);
     setProject(proj);
-    setZones(z);
-    setCultivo(crop);
+    zonesState.setZones(z);
+    crops.setCultivo(crop);
     setNotes(proj.notes || "");
     setWeatherSky(proj.weather_sky || "");
-    if (proj.has_vari) {
-      setVisible((v) => ({ ...v, vari: true }));
-    }
+    if (proj.has_vari) setVisible((v) => ({ ...v, vari: true }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
+
+  const crops = useCultivo({
+    projectId,
+    projectName: project?.name || "",
+    run,
+    onZone: (zone) => zonesState.replaceZone(zone),
+    onCompared: async () => {
+      await load();
+      setVisible((v) => ({ ...v, difference: true }));
+      setTab("cultivo");
+    },
+  });
+
+  const flight = useOdmFlight({
+    projectId,
+    setBusy,
+    setError,
+    onCompleted: async (job) => {
+      await load();
+      setVisible((v) => (job.sensor === "ms" ? { ...v, multispectral: true } : { ...v, orthomosaic: true }));
+    },
+  });
 
   useEffect(() => {
     api
@@ -147,98 +153,35 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
         window.location.href = "/login";
       });
     load().catch((err) => setError(err.message));
-    api
-      .listOdmJobs(projectId)
-      .then((jobs) => {
-        const latest = jobs[0] || null;
-        setJob(latest);
-        if (latest?.status === "failed") {
-          setShowFlight(true);
-          setError(
-            `Falló a los ${formatElapsed(jobElapsedSeconds(latest))}. ${latest.message || "Error al procesar el vuelo"}`,
-          );
-        }
-      })
-      .catch(() => undefined);
-  }, [load, projectId]);
+  }, [load, setError]);
 
   useEffect(() => {
-    if (!showFlight) return;
-    const loadOdm = () => {
-      api.odmStatus().then(setOdm).catch(() => undefined);
-      api.odmIncoming().then((res) => setIncoming(res.folders)).catch(() => undefined);
-    };
-    loadOdm();
-    const timer = window.setInterval(loadOdm, 15000);
-    return () => window.clearInterval(timer);
-  }, [showFlight]);
-
-  useEffect(() => {
-    if (!job || ["completed", "failed", "canceled"].includes(job.status)) return;
-    const timer = window.setInterval(async () => {
-      try {
-        const next = await api.getOdmJob(projectId, job.id);
-        setJob(next);
-        setBusy(
-          next.status === "completed"
-            ? ""
-            : `${next.message || "Procesando vuelo…"} (${Math.round(next.progress)}%)`,
-        );
-        if (next.status === "completed") {
-          await load();
-          setVisible((v) =>
-            next.sensor === "ms" ? { ...v, multispectral: true } : { ...v, orthomosaic: true },
-          );
-          setShowFlight(true);
-          setBusy("");
-          setError("");
-        }
-        if (next.status === "failed") {
-          setShowFlight(true);
-          setBusy("");
-          setError(
-            `Falló a los ${formatElapsed(jobElapsedSeconds(next))}. ${next.message || "Error al procesar el vuelo"}`,
-          );
-        }
-        if (next.status === "canceled") {
-          setBusy("");
-        }
-      } catch {
-        /* keep polling */
-      }
-    }, 4000);
-    return () => window.clearInterval(timer);
-  }, [job?.id, job?.status, load, projectId]);
-
-  useEffect(() => {
-    const jobRunning = Boolean(job && !["completed", "failed", "canceled"].includes(job.status));
-    if (!jobRunning && indexStartedAt == null) return;
+    if (!flight.running && indexStartedAt == null) return;
     const id = window.setInterval(() => setClock(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, [job?.id, job?.status, indexStartedAt]);
+  }, [flight.running, indexStartedAt]);
 
   useEffect(() => {
-    if (draftGeom) {
+    if (zonesState.draft.geom) {
       setTab("anotaciones");
       setSheet("inspect");
     }
-  }, [draftGeom]);
+  }, [zonesState.draft.geom]);
 
   useEffect(() => {
-    if (showFlight || showIndex) setSheet("layers");
-  }, [showFlight, showIndex]);
+    if (flight.showFlight || showIndex) setSheet("layers");
+  }, [flight.showFlight, showIndex]);
+
+  useEffect(() => {
+    if (!activeLayer) return;
+    setVariRange([activeLayer.value_min, activeLayer.value_max]);
+  }, [activeKind, activeLayer?.id, activeLayer?.value_min, activeLayer?.value_max]);
 
   const boundaryId = zones.find((z) => z.role === "boundary")?.id;
   const exclusionKey = zones
     .filter((z) => z.role === "exclusion")
     .map((z) => z.id)
     .join(",");
-  const activeLayer = activeKind ? layerByKind[activeKind] : undefined;
-
-  useEffect(() => {
-    if (!activeLayer) return;
-    setVariRange([activeLayer.value_min, activeLayer.value_max]);
-  }, [activeKind, activeLayer?.id, activeLayer?.value_min, activeLayer?.value_max]);
 
   useEffect(() => {
     if (!activeKind) return;
@@ -249,94 +192,49 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
         .catch(() => undefined);
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [projectId, activeKind, boundaryId, exclusionKey, cultivo?.buffer_m, variRange]);
+  }, [projectId, activeKind, boundaryId, exclusionKey, crops.cultivo?.buffer_m, variRange]);
 
   async function rename(name: string) {
     const updated = await api.updateProject(projectId, { name });
     setProject((p) => (p ? { ...p, name: updated.name } : p));
   }
 
-  async function upload(file: File, kind: "orthomosaic" | "dsm") {
-    setBusy(kind === "orthomosaic" ? "Importando ortomosaico…" : "Importando DSM…");
-    setError("");
-    try {
+  const setFlightDate = (iso: string | null) =>
+    run("", async () => {
+      await api.updateProject(projectId, { flight_started_at: iso });
+      await load();
+    }, "No se pudo guardar la fecha del vuelo");
+
+  const upload = (file: File, kind: "orthomosaic" | "dsm") =>
+    run(kind === "orthomosaic" ? "Importando ortomosaico…" : "Importando DSM…", async () => {
       await api.uploadRaster(projectId, file, kind);
       await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al importar");
-    } finally {
-      setBusy("");
-    }
-  }
+    }, "Error al importar");
 
-  async function sample() {
-    setBusy("Generando mosaico de prueba…");
-    try {
+  const sample = () =>
+    run("Generando mosaico de prueba…", async () => {
       await api.createSample(projectId);
       await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Error");
-    } finally {
-      setBusy("");
-    }
-  }
-
-  function onPickFiles(list: FileList | null) {
-    const files = list ? Array.from(list) : [];
-    setFlightFiles(files);
-    setSelectedIncoming("");
-  }
-
-  async function startFlight() {
-    setError("");
-    setBusy("Enviando vuelo a NodeODM…");
-    try {
-      const created = await api.startOdmJob(projectId, {
-        preset,
-        sensor,
-        files: selectedIncoming ? [] : flightFiles,
-        incoming: selectedIncoming || undefined,
-      });
-      setJob(created);
-      setShowFlight(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo iniciar el vuelo");
-      setBusy("");
-    }
-  }
-
-  async function cancelFlight() {
-    if (!job) return;
-    const next = await api.cancelOdmJob(projectId, job.id);
-    setJob(next);
-    setBusy("");
-  }
+    }, "Error");
 
   async function generateIndex() {
-    const indices = [
-      ...(wantVari ? ["vari" as const] : []),
-      ...(wantTgi ? ["tgi" as const] : []),
-      ...(wantNdvi ? ["ndvi" as const] : []),
-      ...(wantNdre ? ["ndre" as const] : []),
-    ];
+    const indices = INDEX_KINDS.filter(
+      (kind) => ({ vari: wantVari, tgi: wantTgi, ndvi: wantNdvi, ndre: wantNdre })[kind],
+    );
     if (!indices.length) return;
-    const labels = INDEX_LABELS;
     setIndexStartedAt(Date.now());
     setClock(Date.now());
+    setError("");
     try {
       for (let i = 0; i < indices.length; i++) {
         const kind = indices[i];
-        setBusy(`${labels[kind] || kind}, ${i + 1} de ${indices.length}`);
+        setBusy(`${INDEX_LABELS[kind]}, ${i + 1} de ${indices.length}`);
         await api.generateIndices(projectId, [kind]);
       }
       await load();
       const last = indices[indices.length - 1];
       setZoneKind(last);
-      setVisible((v) => {
-        const next = { ...v, vari: false, tgi: false, ndvi: false, ndre: false };
-        next[last] = true;
-        return next;
-      });
+      setVisible((v) => ({ ...v, vari: false, tgi: false, ndvi: false, ndre: false, [last]: true }));
       setShowIndex(false);
       setTab("visual");
     } catch (err) {
@@ -348,301 +246,8 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     }
   }
 
-  async function persistDraft(role: "annotation" | "boundary" | "exclusion") {
-    if (!draftGeom) return;
-    const isLote = role === "boundary";
-    const isExclusion = role === "exclusion";
-    const zone = await api.createZone(projectId, {
-      name: isLote && (draftName === "ÁREA" || draftName === "CÍRCULO") ? "LOTE" : isExclusion ? "EXCLUSIÓN" : draftName,
-      role,
-      color: isLote ? "#ffffff" : isExclusion ? "#f97316" : draftColor,
-      description: isExclusion ? "Fuera del cultivo" : draftDesc,
-      geojson: draftGeom,
-    });
-    setZones((list) => {
-      const next = isLote ? list.map((z) => (z.role === "boundary" ? { ...z, role: "annotation" as const } : z)) : list;
-      return [...next.filter((z) => z.id !== zone.id), zone];
-    });
-    setDraftGeom(null);
-    setDraftName("ÁREA");
-    setDraftDesc("");
-    setTool("pan");
-    setSelectedZoneId(zone.id);
-    setTab(isExclusion ? "cultivo" : "anotaciones");
-    if (activeKind) {
-      const s = await api.zoneStats(projectId, zone.id, activeKind);
-      setStats((prev) => ({ ...prev, [zone.id]: s }));
-    }
-  }
-
-  async function saveDraft() {
-    await persistDraft(draftRole);
-    setDraftRole("annotation");
-  }
-
-  async function saveLote() {
-    setDraftRole("annotation");
-    await persistDraft("boundary");
-  }
-
-  async function saveFieldName(name: string) {
-    setError("");
-    try {
-      await api.updateProject(projectId, { field_name: name });
-      setCultivo(await api.cultivo(projectId));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo guardar el lote");
-    }
-  }
-
-  async function saveDoseProduct(data: { dose_product: string; dose_unit: "kg" | "L"; dose_price: number | null }) {
-    setError("");
-    try {
-      await api.updateProject(projectId, data);
-      setCultivo(await api.cultivo(projectId));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo guardar el producto");
-    }
-  }
-
-  async function saveBuffer(meters: number) {
-    setError("");
-    try {
-      await api.updateProject(projectId, { buffer_m: meters });
-      setCultivo(await api.cultivo(projectId));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo guardar el margen");
-    }
-  }
-
-  async function measureCanopy() {
-    setBusy("Midiendo canopia…");
-    setError("");
-    try {
-      setCultivo(await api.measureCanopy(projectId));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo medir la canopia");
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function refreshSeries() {
-    setBusy("Armando la curva del lote…");
-    setError("");
-    try {
-      setCultivo(await api.refreshSeries(projectId));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo armar la curva");
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function compareFlight(otherId: string, kind: "ndvi" | "ndre") {
-    setBusy(kind === "ndre" ? "Comparando NDRE…" : "Comparando NDVI…");
-    setError("");
-    try {
-      const crop = await api.compareFlights(projectId, otherId, kind);
-      setCultivo(crop);
-      await load();
-      setVisible((v) => ({ ...v, difference: true }));
-      setTab("cultivo");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo comparar");
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function saveDose(zoneId: string, dose: number) {
-    try {
-      const zone = await api.updateZone(projectId, zoneId, { dose });
-      setZones((list) => list.map((item) => (item.id === zone.id ? zone : item)));
-      setCultivo(await api.cultivo(projectId));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo guardar la dosis");
-    }
-  }
-
-  async function exportVra() {
-    setBusy("Armando Shapefile…");
-    setError("");
-    try {
-      const blob = await api.exportVra(projectId);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${project?.name || "dosis"}_dosis.zip`;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo exportar la dosis");
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function suggestSamples(perZone: number) {
-    setBusy("Buscando puntos de muestreo…");
-    setError("");
-    try {
-      setSamples(await api.samplePoints(projectId, perZone));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudieron armar los puntos");
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function downloadSamples(perZone: number, format: "kml" | "gpx") {
-    setError("");
-    try {
-      const blob = await api.sampleFile(projectId, perZone, format);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${project?.name || "lote"}_muestreo.${format}`;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudieron bajar los puntos");
-    }
-  }
-
-  function startExclusion() {
-    setDraftRole("exclusion");
-    setDraftName("EXCLUSIÓN");
-    setTool("polygon");
-    setSheet(null);
-  }
-
-  async function importLote(file: File) {
-    setBusy("Importando lote…");
-    setError("");
-    try {
-      const zone = await api.importBoundary(projectId, file);
-      setZones((list) => [...list.filter((z) => z.role !== "boundary"), zone]);
-      setSelectedZoneId(zone.id);
-      setTab("anotaciones");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo importar el lote");
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function exportZones() {
-    try {
-      const fc = await api.exportZones(projectId);
-      const blob = new Blob([JSON.stringify(fc, null, 2)], { type: "application/geo+json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${project?.name || "lote"}.geojson`;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo exportar");
-    }
-  }
-
-  async function promoteBoundary(id: string) {
-    const zone = await api.setBoundary(projectId, id);
-    setZones((list) => list.map((item) => (item.id === zone.id ? zone : item.role === "boundary" ? { ...item, role: "annotation" } : item)));
-    setSelectedZoneId(zone.id);
-  }
-
-  async function detectLote() {
-    if (!activeKind) {
-      setError("Prendé un índice en Capas.");
-      return;
-    }
-    const kind = activeKind;
-    setBusy("Detectando lote…");
-    setError("");
-    try {
-      const zone = await api.autoBoundary(projectId, kind);
-      setZones((list) => [...list.filter((z) => z.role !== "boundary"), zone]);
-      setSelectedZoneId(zone.id);
-      setTab("anotaciones");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo detectar el lote");
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function generateReading(recipe: "barbecho" | "pastizal" | "papa") {
-    setBusy("Generando lectura…");
-    setError("");
-    try {
-      const created = await api.readingZones(projectId, recipe);
-      setZones((list) => [...list.filter((z) => z.role !== "vari_class"), ...created]);
-      setZoneKind("vari");
-      setVisible((v) => ({ ...v, vari: true }));
-      setTab("anotaciones");
-      if (layerByKind.vari) {
-        const next: Record<string, ZoneStats> = {};
-        await Promise.all(
-          created.map(async (zone) => {
-            next[zone.id] = await api.zoneStats(projectId, zone.id, "vari");
-          }),
-        );
-        setStats((prev) => ({ ...prev, ...next }));
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo generar la lectura");
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function generateVariZones() {
-    if (!activeKind) {
-      setError("Prendé un índice en Capas.");
-      return;
-    }
-    const kind = activeKind;
-    setBusy(`Generando zonas ${INDEX_LABELS[kind]}…`);
-    setError("");
-    try {
-      const created = await api.autoVariZones(projectId, kind);
-      setZones((list) => [...list.filter((z) => z.role !== "vari_class"), ...created]);
-      setVisible((v) => ({ ...v, [kind]: true }));
-      setTab("anotaciones");
-      const next: Record<string, ZoneStats> = {};
-      await Promise.all(
-        created.map(async (zone) => {
-          next[zone.id] = await api.zoneStats(projectId, zone.id, kind);
-        }),
-      );
-      setStats((prev) => ({ ...prev, ...next }));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudieron generar las zonas");
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function removeZone(id: string) {
-    await api.deleteZone(projectId, id);
-    setZones((list) => list.filter((z) => z.id !== id));
-    if (selectedZoneId === id) setSelectedZoneId(null);
-  }
-
-  async function updateZoneGeom(id: string, geom: GeoJSON.Polygon) {
-    const zone = await api.updateZone(projectId, id, { geojson: geom });
-    setZones((list) => list.map((item) => (item.id === id ? zone : item)));
-    if (activeKind) {
-      const s = await api.zoneStats(projectId, zone.id, activeKind);
-      setStats((prev) => ({ ...prev, [zone.id]: s }));
-    }
-  }
-
-  async function exportPdf() {
-    setBusy("Generando PDF…");
-    try {
+  const exportPdf = () =>
+    run("Generando PDF…", async () => {
       // El visor baja el informe con sus notas, pero no las guarda en el proyecto.
       if (canEdit) await api.updateProject(projectId, { notes });
       const blob = await api.reportPdf(projectId, {
@@ -660,25 +265,12 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
         weather_sky: weatherSky,
         samples_per_zone: reportSamples,
       });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${project?.name || "informe"}.pdf`;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Error PDF");
-    } finally {
-      setBusy("");
-    }
-  }
+      saveBlob(blob, `${project?.name || "informe"}.pdf`);
+    }, "Error PDF");
 
-  const draftArea = draftGeom
-    ? geodesicAreaM2(draftGeom.coordinates[0] as [number, number][])
-    : 0;
-  const draftRadius = draftGeom
-    ? ringRadiusM(draftGeom.coordinates[0] as [number, number][])
-    : 0;
+  const draftRing = zonesState.draft.geom?.coordinates[0] as [number, number][] | undefined;
+  const draftArea = draftRing ? geodesicAreaM2(draftRing) : 0;
+  const draftRadius = draftRing ? ringRadiusM(draftRing) : 0;
 
   if (!project) {
     return (
@@ -726,32 +318,14 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
         </header>
       )}
 
-      {busy && (
-        <div className="flex items-center justify-between bg-sky-950/80 px-4 py-1.5 text-xs text-sky-100">
-          <span>{busy}</span>
-          <span className="tabular-nums text-sky-300">
-            {indexStartedAt != null
-              ? formatElapsed((clock - indexStartedAt) / 1000)
-              : job
-                ? formatElapsed(jobElapsedSeconds(job, clock))
-                : "Procesando en este equipo"}
-          </span>
-        </div>
-      )}
-      {!busy && job?.status === "completed" && (
-        <div className="flex items-center justify-between bg-emerald-950/80 px-4 py-1.5 text-xs text-emerald-100">
-          <span>{job.message || "Ortomosaico listo"}</span>
-          <span className="tabular-nums">Demoró {formatElapsed(jobElapsedSeconds(job))}</span>
-        </div>
-      )}
-      {error && (
-        <div className="bg-red-950/70 px-4 py-1.5 text-xs text-red-200">
-          {error}{" "}
-          <button className="underline" onClick={() => setError("")}>
-            cerrar
-          </button>
-        </div>
-      )}
+      <StatusBars
+        busy={busy}
+        error={error}
+        clearError={() => setError("")}
+        job={flight.job}
+        startedAt={indexStartedAt}
+        clock={clock}
+      />
 
       <div className="relative flex min-h-0 flex-1">
         {sheet && (
@@ -767,47 +341,41 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
             sheet === "layers" ? "max-lg:flex" : "max-lg:hidden"
           } max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-40 max-lg:w-[min(20rem,90vw)] max-lg:flex-col lg:relative lg:flex lg:flex-col`}
         >
-        <LayerPanel
-          layers={layers}
-          visible={visible}
-          setVisible={trackVisible}
-          showIndex={showIndex}
-          setShowIndex={setShowIndex}
-          wantVari={wantVari}
-          setWantVari={setWantVari}
-          wantTgi={wantTgi}
-          setWantTgi={setWantTgi}
-          wantNdvi={wantNdvi}
-          setWantNdvi={setWantNdvi}
-          wantNdre={wantNdre}
-          setWantNdre={setWantNdre}
-          onGenerate={generateIndex}
-          busy={Boolean(busy)}
-          onUpload={upload}
-          onSample={sample}
-          showFlight={showFlight}
-          setShowFlight={setShowFlight}
-          odm={odm}
-          incoming={incoming}
-          preset={preset}
-          setPreset={setPreset}
-          sensor={sensor}
-          setSensor={setSensor}
-          selectedIncoming={selectedIncoming}
-          setSelectedIncoming={setSelectedIncoming}
-          fileLabel={
-            selectedIncoming
-              ? `Carpeta ${selectedIncoming}`
-              : flightFiles.length
-                ? `${flightFiles.length} archivos`
-                : ""
-          }
-          onPickFiles={onPickFiles}
-          onStartFlight={startFlight}
-          job={job}
-          onCancelJob={cancelFlight}
-          canEdit={canEdit}
-        />
+          <LayerPanel
+            layers={layers}
+            visible={visible}
+            setVisible={trackVisible}
+            showIndex={showIndex}
+            setShowIndex={setShowIndex}
+            wantVari={wantVari}
+            setWantVari={setWantVari}
+            wantTgi={wantTgi}
+            setWantTgi={setWantTgi}
+            wantNdvi={wantNdvi}
+            setWantNdvi={setWantNdvi}
+            wantNdre={wantNdre}
+            setWantNdre={setWantNdre}
+            onGenerate={generateIndex}
+            busy={Boolean(busy)}
+            onUpload={upload}
+            onSample={sample}
+            showFlight={flight.showFlight}
+            setShowFlight={flight.setShowFlight}
+            odm={flight.odm}
+            incoming={flight.incoming}
+            preset={flight.preset}
+            setPreset={flight.setPreset}
+            sensor={flight.sensor}
+            setSensor={flight.setSensor}
+            selectedIncoming={flight.selectedIncoming}
+            setSelectedIncoming={flight.setSelectedIncoming}
+            fileLabel={flight.fileLabel}
+            onPickFiles={flight.pickFiles}
+            onStartFlight={flight.start}
+            job={flight.job}
+            onCancelJob={flight.cancel}
+            canEdit={canEdit}
+          />
         </div>
 
         <div className="relative min-h-0 min-w-0 flex-1">
@@ -816,10 +384,10 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
             canEdit={canEdit}
             setTool={(next) => {
               setTool(next);
-              if (next === "circle" && draftName === "ÁREA") setDraftName("CÍRCULO");
+              if (next === "circle" && zonesState.draft.name === "ÁREA") zonesState.draft.setName("CÍRCULO");
             }}
           />
-          {tool === "circle" && draftGeom && (
+          {tool === "circle" && zonesState.draft.geom && (
             <div className="pointer-events-none absolute left-3 top-12 z-10 rounded-md border border-ink-600 bg-ink-800/95 px-2 py-1 text-[11px] text-zinc-200">
               Radio {draftRadius.toFixed(1)} m
             </div>
@@ -831,59 +399,28 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
             visible={visible}
             opacity={opacity}
             tool={tool}
-            selectedZoneId={selectedZoneId}
-            onSelectZone={setSelectedZoneId}
-            draftGeom={draftGeom}
-            onDraft={setDraftGeom}
-            onCancelDraft={() => {
-              setDraftGeom(null);
-              setTool("pan");
-            }}
-            onUpdateZone={updateZoneGeom}
+            selectedZoneId={zonesState.selectedZoneId}
+            onSelectZone={zonesState.setSelectedZoneId}
+            draftGeom={zonesState.draft.geom}
+            onDraft={zonesState.draft.setGeom}
+            onCancelDraft={zonesState.draft.cancel}
+            onUpdateZone={zonesState.updateZoneGeom}
             variRange={variRange}
             indexKind={activeKind}
             colormap={colormap}
             solid={solid}
             equalize={equalize}
             histogram={histogram}
-            curtain={curtain}
-            samples={samples}
+            curtain={crops.curtain}
+            samples={crops.samples}
           />
           {!layerByKind.orthomosaic && (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <div className="pointer-events-auto rounded-xl border border-ink-600 bg-ink-800/95 p-6 text-center">
-                <p className="text-sm">
-                  {canEdit
-                    ? "Importá un GeoTIFF, procesá un vuelo o usá una muestra."
-                    : "Este proyecto todavía no tiene ortomosaico."}
-                </p>
-                {canEdit && (
-                  <div className="mt-4 flex flex-wrap justify-center gap-2">
-                    <button
-                      onClick={() => setShowFlight(true)}
-                      className="rounded-md bg-sky-600 px-3 py-1.5 text-xs font-medium"
-                    >
-                      Procesar vuelo
-                    </button>
-                    <label className="cursor-pointer rounded-md bg-white px-3 py-1.5 text-xs font-medium text-ink-900">
-                      Subir ortomosaico
-                      <input
-                        type="file"
-                        accept=".tif,.tiff"
-                        hidden
-                        onChange={(e) => e.target.files?.[0] && upload(e.target.files[0], "orthomosaic")}
-                      />
-                    </label>
-                    <button
-                      onClick={sample}
-                      className="rounded-md border border-ink-500 px-3 py-1.5 text-xs"
-                    >
-                      Mosaico de prueba
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
+            <EmptyMap
+              canEdit={canEdit}
+              onFlight={() => flight.setShowFlight(true)}
+              onUpload={(file) => upload(file, "orthomosaic")}
+              onSample={sample}
+            />
           )}
         </div>
 
@@ -898,82 +435,88 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
               Cerrar
             </button>
           </div>
-        <Inspector
-          tab={tab}
-          setTab={setTab}
-          project={project}
-          layers={layers}
-          zones={zones}
-          selectedZoneId={selectedZoneId}
-          setSelectedZoneId={setSelectedZoneId}
-          opacity={opacity}
-          setOpacity={setOpacity}
-          histogram={histogram}
-          variRange={variRange}
-          setVariRange={setVariRange}
-          colormap={colormap}
-          setColormap={setColormap}
-          solid={solid}
-          setSolid={setSolid}
-          equalize={equalize}
-          setEqualize={setEqualize}
-          stats={stats}
-          onDeleteZone={removeZone}
-          notes={notes}
-          setNotes={setNotes}
-          onExport={exportPdf}
-          draftGeom={draftGeom}
-          draftName={draftName}
-          setDraftName={setDraftName}
-          draftColor={draftColor}
-          setDraftColor={setDraftColor}
-          draftDesc={draftDesc}
-          setDraftDesc={setDraftDesc}
-          draftArea={draftArea}
-          draftRadius={tool === "circle" ? draftRadius : 0}
-          weatherSky={weatherSky}
-          setWeatherSky={setWeatherSky}
-          reportSamples={reportSamples}
-          setReportSamples={setReportSamples}
-          onSaveDraft={saveDraft}
-          onSaveLote={saveLote}
-          onCancelDraft={() => {
-            setDraftGeom(null);
-            setTool("pan");
-          }}
-          onAutoZones={generateVariZones}
-          zoneKind={activeKind}
-          onDetectLote={detectLote}
-          onReading={generateReading}
-          onImportLote={importLote}
-          onExportZones={exportZones}
-          onPromoteBoundary={promoteBoundary}
-          cultivoPanel={
-            <CultivoPanel
-              projectId={projectId}
-              cultivo={cultivo}
-              canEdit={canEdit}
-              busy={Boolean(busy)}
-              curtain={curtain}
-              setCurtain={setCurtain}
-              onBuffer={saveBuffer}
-              onField={saveFieldName}
-              onCanopy={measureCanopy}
-              onSeries={refreshSeries}
-              onCompare={compareFlight}
-              onDose={saveDose}
-              onDoseProduct={saveDoseProduct}
-              onExport={exportVra}
-              samples={samples}
-              onSuggestSamples={suggestSamples}
-              onDownloadSamples={downloadSamples}
-              onClearSamples={() => setSamples([])}
-              onExclude={startExclusion}
-            />
-          }
-          autoBusy={Boolean(busy)}
-          canEdit={canEdit}
-        />
+          <Inspector
+            tab={tab}
+            setTab={setTab}
+            project={project}
+            layers={layers}
+            zones={zones}
+            busy={Boolean(busy)}
+            canEdit={canEdit}
+            onFlightDate={setFlightDate}
+            view={{
+              opacity,
+              setOpacity,
+              histogram,
+              variRange,
+              setVariRange,
+              colormap,
+              setColormap,
+              solid,
+              setSolid,
+              equalize,
+              setEqualize,
+              zoneKind: activeKind,
+            }}
+            zoneControls={{
+              selectedZoneId: zonesState.selectedZoneId,
+              setSelectedZoneId: zonesState.setSelectedZoneId,
+              stats: zonesState.stats,
+              onDelete: zonesState.removeZone,
+              onAutoZones: zonesState.generateIndexZones,
+              onDetectLote: zonesState.detectLote,
+              onReading: zonesState.generateReading,
+              onImportLote: zonesState.importLote,
+              onExportZones: zonesState.exportZones,
+              onPromoteBoundary: zonesState.promoteBoundary,
+            }}
+            draft={{
+              geom: zonesState.draft.geom,
+              name: zonesState.draft.name,
+              setName: zonesState.draft.setName,
+              color: zonesState.draft.color,
+              setColor: zonesState.draft.setColor,
+              desc: zonesState.draft.desc,
+              setDesc: zonesState.draft.setDesc,
+              area: draftArea,
+              radius: tool === "circle" ? draftRadius : 0,
+              onSave: zonesState.saveDraft,
+              onSaveLote: zonesState.saveLote,
+              onCancel: zonesState.draft.cancel,
+            }}
+            report={{
+              notes,
+              setNotes,
+              weatherSky,
+              setWeatherSky,
+              samples: reportSamples,
+              setSamples: setReportSamples,
+              onExport: exportPdf,
+            }}
+            cultivoPanel={
+              <CultivoPanel
+                projectId={projectId}
+                cultivo={crops.cultivo}
+                canEdit={canEdit}
+                busy={Boolean(busy)}
+                curtain={crops.curtain}
+                setCurtain={crops.setCurtain}
+                onBuffer={crops.saveBuffer}
+                onField={crops.saveField}
+                onCanopy={crops.measureCanopy}
+                onSeries={crops.refreshSeries}
+                onCompare={crops.compare}
+                onDose={crops.saveDose}
+                onDoseProduct={crops.saveDoseProduct}
+                onExport={crops.exportVra}
+                samples={crops.samples}
+                onSuggestSamples={crops.suggestSamples}
+                onDownloadSamples={crops.downloadSamples}
+                onClearSamples={crops.clearSamples}
+                onExclude={zonesState.startExclusion}
+              />
+            }
+          />
         </div>
       </div>
       <div className="relative z-50 grid shrink-0 grid-cols-2 border-t border-ink-700 bg-ink-850 pb-[env(safe-area-inset-bottom)] lg:hidden">
@@ -992,35 +535,6 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
           Análisis
         </button>
       </div>
-    </div>
-  );
-}
-
-function DrawToolbar({
-  tool,
-  setTool,
-  canEdit,
-}: {
-  tool: DrawTool;
-  setTool: (t: DrawTool) => void;
-  canEdit: boolean;
-}) {
-  const btn = (id: DrawTool, label: string) => (
-    <button
-      onClick={() => setTool(id)}
-      className={`rounded-md px-3 py-2 text-xs lg:px-2 lg:py-1 lg:text-[11px] ${
-        tool === id ? "bg-white text-ink-900" : "text-zinc-300 hover:bg-ink-700"
-      }`}
-    >
-      {label}
-    </button>
-  );
-  return (
-    <div className="pointer-events-auto absolute left-3 top-3 z-10 flex gap-1 rounded-lg border border-ink-600 bg-ink-800/95 p-1">
-      {btn("pan", "Mover")}
-      {canEdit && btn("polygon", "Área")}
-      {canEdit && btn("rectangle", "Rectángulo")}
-      {canEdit && btn("circle", "Círculo")}
     </div>
   );
 }

@@ -3,10 +3,23 @@
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { geodesicAreaM2, geodesicCircle, geodesicDistanceM } from "@/lib/api";
-import { tileUrl } from "@/lib/rasterStyle";
+import { geodesicCircle, geodesicDistanceM } from "@/lib/geo";
 import type { DrawTool, Histogram, Layer, SamplePoint, Zone } from "@/lib/types";
-import { DrawHud, fmtHectares, fmtMeters, openRing, type HudEdge, type HudModel } from "./DrawHud";
+import { DrawHud, openRing, type HudModel } from "./DrawHud";
+import {
+  buildHud,
+  emptyFc,
+  emptyHud,
+  hit,
+  hitNear,
+  rectPolygon,
+  ringToPolygon,
+  samplesFc,
+  setMidSource,
+  setPointSource,
+  zonesFc,
+} from "./mapGeometry";
+import { addOverlayLayers, applyRasterLayers } from "./mapLayers";
 
 type Props = {
   layers: Layer[];
@@ -28,14 +41,6 @@ type Props = {
   histogram: Histogram | null;
   curtain?: number;
   samples?: SamplePoint[];
-};
-
-const emptyHud: HudModel = {
-  show: false,
-  area: null,
-  edges: [],
-  canConfirm: false,
-  ruler: true,
 };
 
 export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(function MapCanvas(
@@ -278,72 +283,7 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 120, unit: "metric" }), "bottom-right");
     map.on("load", () => {
       readyRef.current = true;
-      map.addSource("zones", { type: "geojson", data: emptyFc() });
-      map.addLayer({
-        id: "zones-fill",
-        type: "fill",
-        source: "zones",
-        paint: {
-          "fill-color": ["get", "color"],
-          "fill-opacity": ["match", ["get", "role"], "boundary", 0.05, "exclusion", 0.35, "still_green", 0.45, "vari_class", 0.4, 0.28],
-        },
-      });
-      map.addLayer({
-        id: "zones-line",
-        type: "line",
-        source: "zones",
-        paint: {
-          "line-color": ["match", ["get", "role"], "boundary", "#ffffff", "exclusion", "#f97316", "still_green", "#22c55e", ["get", "color"]],
-          "line-width": ["match", ["get", "role"], "boundary", 3, 2],
-        },
-      });
-      map.addSource("samples", { type: "geojson", data: samplesFc(samplesRef.current) });
-      map.addLayer({
-        id: "samples",
-        type: "circle",
-        source: "samples",
-        paint: {
-          "circle-radius": 6,
-          "circle-color": ["get", "color"],
-          "circle-stroke-color": "#ffffff",
-          "circle-stroke-width": 2,
-        },
-      });
-      map.addSource("draft", { type: "geojson", data: emptyFc() });
-      map.addLayer({
-        id: "draft-fill",
-        type: "fill",
-        source: "draft",
-        paint: { "fill-color": "#f472b6", "fill-opacity": 0.22 },
-      });
-      map.addSource("draft-line-src", { type: "geojson", data: emptyFc() });
-      map.addLayer({
-        id: "draft-line",
-        type: "line",
-        source: "draft-line-src",
-        paint: { "line-color": "#ffffff", "line-width": 2 },
-      });
-      map.addSource("rubber", { type: "geojson", data: emptyFc() });
-      map.addLayer({
-        id: "rubber-line",
-        type: "line",
-        source: "rubber",
-        paint: { "line-color": "#ef4444", "line-width": 2 },
-      });
-      map.addSource("draft-center", { type: "geojson", data: emptyFc() });
-      map.addLayer({
-        id: "draft-center",
-        type: "circle",
-        source: "draft-center",
-        paint: {
-          "circle-radius": 5,
-          "circle-color": "#ffffff",
-          "circle-stroke-color": "#f472b6",
-          "circle-stroke-width": 2,
-        },
-      });
-      addHandleLayers(map, "draft-verts", "draft-mids", 7);
-      addHandleLayers(map, "edit-verts", "edit-mids", 7);
+      addOverlayLayers(map, zonesRef.current, selectedRef.current, samplesRef.current);
     });
 
     map.on("click", (e) => {
@@ -544,39 +484,7 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
         map.once("idle", apply);
         return;
       }
-      const kinds = ["orthomosaic", "multispectral", "dsm", "vari", "tgi", "ndvi", "ndre", "difference"] as const;
-      for (const kind of kinds) {
-        const layer = layers.find((item) => item.kind === kind);
-        const sourceId = `raster-${kind}`;
-        const layerId = `raster-${kind}`;
-        if (map.getLayer(layerId)) map.removeLayer(layerId);
-        if (map.getSource(sourceId)) map.removeSource(sourceId);
-        if (!layer || !visible[kind]) continue;
-        map.addSource(sourceId, {
-          type: "raster",
-          tiles: [tileUrl(layer, variRange, colormap, solid, equalize, histogram, indexKind)],
-          tileSize: 256,
-          bounds: layer.bounds,
-          minzoom: 0,
-          maxzoom: 22,
-        });
-        map.addLayer(
-          {
-            id: layerId,
-            type: "raster",
-            source: sourceId,
-            paint: {
-              "raster-opacity":
-                kind === "difference"
-                  ? curtain
-                  : kind === "orthomosaic" && (visible.vari || visible.tgi || visible.ndvi || visible.ndre)
-                  ? 0.55
-                  : opacity,
-            },
-          },
-          "zones-fill",
-        );
-      }
+      applyRasterLayers(map, layers, visible, { opacity, curtain, variRange, colormap, solid, equalize, histogram, indexKind });
       const rgb = layers.find((l) => l.kind === "orthomosaic");
       if (rgb && fittedId.current !== rgb.id) {
         map.fitBounds(
@@ -596,19 +504,7 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
   useEffect(() => {
     const map = mapRef.current;
     if (!map?.getSource("zones")) return;
-    (map.getSource("zones") as maplibregl.GeoJSONSource).setData({
-      type: "FeatureCollection",
-      features: zones.map((zone) => ({
-        type: "Feature",
-        properties: {
-          id: zone.id,
-          role: zone.role || "annotation",
-          color: zone.id === selectedZoneId ? "#ffffff" : zone.color,
-          name: zone.name,
-        },
-        geometry: zone.geojson,
-      })),
-    });
+    (map.getSource("zones") as maplibregl.GeoJSONSource).setData(zonesFc(zones, selectedZoneId));
     refreshDraw();
   }, [zones, selectedZoneId]);
 
@@ -661,150 +557,3 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
     </div>
   );
 });
-
-function emptyFc(): GeoJSON.FeatureCollection {
-  return { type: "FeatureCollection", features: [] };
-}
-
-function ringToPolygon(ring: [number, number][]): GeoJSON.Polygon {
-  return { type: "Polygon", coordinates: [ring] };
-}
-
-function rectPolygon(a: [number, number], b: [number, number]): GeoJSON.Polygon {
-  const [x1, y1] = a;
-  const [x2, y2] = b;
-  return {
-    type: "Polygon",
-    coordinates: [
-      [
-        [x1, y1],
-        [x2, y1],
-        [x2, y2],
-        [x1, y2],
-        [x1, y1],
-      ],
-    ],
-  };
-}
-
-function addHandleLayers(map: maplibregl.Map, verts: string, mids: string, radius: number) {
-  map.addSource(verts, { type: "geojson", data: emptyFc() });
-  map.addLayer({
-    id: verts,
-    type: "circle",
-    source: verts,
-    paint: {
-      "circle-radius": radius,
-      "circle-color": "#ffffff",
-      "circle-stroke-color": "#111113",
-      "circle-stroke-width": 2,
-    },
-  });
-  map.addSource(mids, { type: "geojson", data: emptyFc() });
-  map.addLayer({
-    id: mids,
-    type: "circle",
-    source: mids,
-    paint: {
-      "circle-radius": 5,
-      "circle-color": "#ffffff",
-      "circle-stroke-color": "#3b82f6",
-      "circle-stroke-width": 2,
-    },
-  });
-}
-
-function setPointSource(map: maplibregl.Map, id: string, pts: [number, number][]) {
-  const src = map.getSource(id) as maplibregl.GeoJSONSource | undefined;
-  if (!src) return;
-  src.setData({
-    type: "FeatureCollection",
-    features: pts.map((coordinates, index) => ({
-      type: "Feature",
-      properties: { index },
-      geometry: { type: "Point", coordinates },
-    })),
-  });
-}
-
-function setMidSource(map: maplibregl.Map, id: string, mids: { pt: [number, number]; index: number }[]) {
-  const src = map.getSource(id) as maplibregl.GeoJSONSource | undefined;
-  if (!src) return;
-  src.setData({
-    type: "FeatureCollection",
-    features: mids.map((item) => ({
-      type: "Feature",
-      properties: { index: item.index },
-      geometry: { type: "Point", coordinates: item.pt },
-    })),
-  });
-}
-
-function hit(map: maplibregl.Map, point: maplibregl.Point, layer: string): number | null {
-  if (!map.getLayer(layer)) return null;
-  const feats = map.queryRenderedFeatures(point, { layers: [layer] });
-  const idx = feats[0]?.properties?.index;
-  return idx == null ? null : Number(idx);
-}
-
-function hitNear(map: maplibregl.Map, point: maplibregl.Point, layer: string, pad: number): number | null {
-  if (!map.getLayer(layer)) return null;
-  const feats = map.queryRenderedFeatures(
-    [
-      [point.x - pad, point.y - pad],
-      [point.x + pad, point.y + pad],
-    ],
-    { layers: [layer] },
-  );
-  const idx = feats[0]?.properties?.index;
-  return idx == null ? null : Number(idx);
-}
-
-function buildHud(
-  map: maplibregl.Map,
-  ring: [number, number][],
-  show: boolean,
-  ruler: boolean,
-  cursor: [number, number] | null,
-): HudModel {
-  if (!show || !ring.length) return { ...emptyHud, ruler };
-  const first = ring[0];
-  const areaPt = map.project({ lng: first[0], lat: first[1] });
-  const edges: HudEdge[] = [];
-  const n = ring.length;
-  const closed = !cursor && n >= 3;
-  if (n <= 12) {
-    const count = closed ? n : n - 1;
-    for (let i = 0; i < count; i += 1) {
-      const a = ring[i];
-      const b = ring[(i + 1) % n];
-      const mid = map.project({ lng: (a[0] + b[0]) / 2, lat: (a[1] + b[1]) / 2 });
-      edges.push({ x: mid.x, y: mid.y, label: fmtMeters(geodesicDistanceM(a, b)) });
-    }
-    if (cursor) {
-      const last = ring[n - 1];
-      const mid = map.project({ lng: (last[0] + cursor[0]) / 2, lat: (last[1] + cursor[1]) / 2 });
-      edges.push({ x: mid.x, y: mid.y, label: fmtMeters(geodesicDistanceM(last, cursor)) });
-    }
-  }
-  const live = cursor && n >= 2 ? [...ring, cursor] : ring;
-  const areaM2 = live.length >= 3 ? geodesicAreaM2([...live, live[0]]) : 0;
-  return {
-    show: true,
-    area: live.length >= 3 ? { x: areaPt.x, y: areaPt.y, text: fmtHectares(areaM2) } : null,
-    edges,
-    canConfirm: n >= 3,
-    ruler,
-  };
-}
-
-function samplesFc(points: SamplePoint[]): GeoJSON.FeatureCollection {
-  return {
-    type: "FeatureCollection",
-    features: points.map((point) => ({
-      type: "Feature",
-      properties: { name: point.name, color: point.color },
-      geometry: { type: "Point", coordinates: [point.lon, point.lat] },
-    })),
-  };
-}
