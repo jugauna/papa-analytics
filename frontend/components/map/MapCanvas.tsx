@@ -291,7 +291,7 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
     map.on("load", () => {
       readyRef.current = true;
       addOverlayLayers(map, zonesRef.current, selectedRef.current, samplesRef.current);
-      map.setLayoutProperty("esri", "visibility", satelliteRef.current ? "visible" : "none");
+      showSatellite(map, satelliteRef.current);
       applyRastersRef.current();
     });
 
@@ -516,7 +516,7 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !readyRef.current) return;
-    map.setLayoutProperty("esri", "visibility", satellite ? "visible" : "none");
+    showSatellite(map, satellite);
   }, [satellite]);
 
   useEffect(() => {
@@ -568,3 +568,9 @@ export const MapCanvas = forwardRef<{ capture: () => string | null }, Props>(fun
     </div>
   );
 });
+
+/** Con opacidad y no con visibility: así las teselas siguen bajando y volver a prenderlo es instantáneo. */
+function showSatellite(map: maplibregl.Map, on: boolean) {
+  map.setPaintProperty("esri", "raster-opacity", on ? 1 : 0);
+  map.setPaintProperty("esri", "raster-opacity-transition", { duration: 0, delay: 0 });
+}
