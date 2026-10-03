@@ -11,7 +11,7 @@ import { AppHeader } from "./AppHeader";
 import { CultivoPanel } from "./map/CultivoPanel";
 import { Inspector, type Tab } from "./map/Inspector";
 import type { IndexKind } from "./map/inspector/shared";
-import { LayerPanel } from "./map/LayerPanel";
+import { LayerPanel, type Overlay } from "./map/LayerPanel";
 import { DrawToolbar, EmptyMap, StatusBars } from "./workspace/parts";
 import { useCultivo } from "./workspace/useCultivo";
 import { useOdmFlight } from "./workspace/useOdmFlight";
@@ -50,6 +50,8 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
     difference: false,
   });
   const [zoneKind, setZoneKind] = useState<IndexKind | null>(null);
+  // Vectores apagados. El lote, las zonas y los puntos se ven salvo que se apaguen acá.
+  const [hiddenOverlays, setHiddenOverlays] = useState<Set<string>>(() => new Set());
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   const [histogram, setHistogram] = useState<Histogram | null>(null);
@@ -270,6 +272,36 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
       saveBlob(blob, `${project?.name || "informe"}.pdf`);
     }, "Error PDF");
 
+  const overlays: Overlay[] = [
+    { key: "boundary", label: "Lote", color: "#ffffff" },
+    { key: "vari_class", label: "Zonas", color: "linear-gradient(90deg,#e4c44a,#7cb342,#1b7a3d)" },
+    { key: "exclusion", label: "Exclusiones", color: "#f97316" },
+    { key: "still_green", label: "Sigue verde", color: "#22c55e" },
+    { key: "annotation", label: "Anotaciones", color: "#f472b6" },
+  ].map((item) => ({
+    ...item,
+    count: zones.filter((z) => (z.role || "annotation") === item.key).length,
+    visible: !hiddenOverlays.has(item.key),
+  }));
+  overlays.push({
+    key: "samples",
+    label: "Puntos de muestreo",
+    color: "#ffffff",
+    count: crops.samples.length,
+    visible: !hiddenOverlays.has("samples"),
+  });
+  const toggleOverlay = (key: string) =>
+    setHiddenOverlays((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  // La zona elegida se sigue viendo aunque su grupo esté apagado, para poder editarla.
+  const mapZones = zones.filter(
+    (z) => !hiddenOverlays.has(z.role || "annotation") || z.id === zonesState.selectedZoneId,
+  );
+
   const draftRing = zonesState.draft.geom?.coordinates[0] as [number, number][] | undefined;
   const draftArea = draftRing ? geodesicAreaM2(draftRing) : 0;
   const draftRadius = draftRing ? ringRadiusM(draftRing) : 0;
@@ -377,6 +409,8 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
             job={flight.job}
             onCancelJob={flight.cancel}
             canEdit={canEdit}
+            overlays={overlays}
+            onToggleOverlay={toggleOverlay}
           />
         </div>
 
@@ -397,7 +431,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
           <MapCanvas
             ref={mapRef}
             layers={layers}
-            zones={zones}
+            zones={mapZones}
             visible={visible}
             opacity={opacity}
             tool={tool}
@@ -414,7 +448,7 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
             equalize={equalize}
             histogram={histogram}
             curtain={crops.curtain}
-            samples={crops.samples}
+            samples={hiddenOverlays.has("samples") ? [] : crops.samples}
           />
           {!layerByKind.orthomosaic && (
             <EmptyMap

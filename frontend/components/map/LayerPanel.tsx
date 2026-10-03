@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import type { IncomingFolder, Layer, OdmJob, OdmStatus, Sensor } from "@/lib/types";
 import { formatElapsed, jobElapsedSeconds } from "@/lib/time";
 
+export type Overlay = { key: string; label: string; color: string; count: number; visible: boolean };
+
 const LABELS: Record<string, string> = {
   orthomosaic: "Ortomosaico",
   multispectral: "Multiespectral (falso color)",
@@ -49,6 +51,8 @@ export function LayerPanel({
   job,
   onCancelJob,
   canEdit = true,
+  overlays = [],
+  onToggleOverlay,
   className = "",
 }: {
   layers: Layer[];
@@ -85,6 +89,8 @@ export function LayerPanel({
   onCancelJob: () => void;
   canEdit?: boolean;
   className?: string;
+  overlays?: Overlay[];
+  onToggleOverlay?: (key: string) => void;
 }) {
   if (showFlight) {
     const active = job && !["completed", "failed", "canceled"].includes(job.status);
@@ -330,6 +336,24 @@ export function LayerPanel({
             {LABELS[layer.kind] || layer.kind}
           </label>
         ))}
+        {overlays.some((item) => item.count > 0) && (
+          <>
+            <div className="px-2 pb-1 pt-3 text-[11px] uppercase tracking-wide text-zinc-500">Lote y zonas</div>
+            {overlays
+              .filter((item) => item.count > 0)
+              .map((item) => (
+                <label
+                  key={item.key}
+                  className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-ink-800"
+                >
+                  <input type="checkbox" checked={item.visible} onChange={() => onToggleOverlay?.(item.key)} />
+                  <span className="h-2.5 w-2.5 rounded-sm border border-zinc-500" style={{ background: item.color }} />
+                  {item.label}
+                  <span className="ml-auto text-[11px] tabular-nums text-zinc-500">{item.count}</span>
+                </label>
+              ))}
+          </>
+        )}
       </div>
       <div className="space-y-2 border-t border-ink-700 p-3">
         {canEdit && (
