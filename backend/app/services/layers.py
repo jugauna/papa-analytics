@@ -136,7 +136,21 @@ def upsert_layer(db, project_id: str, kind: str, cog_path: Path, filename: str) 
     return layer
 
 
-def adopt_shared_rasters(db, project_id: str) -> None:
+_ADOPT_EVERY = 60.0
+_adopted: dict[str, float] = {}
+
+
+def adopt_shared_rasters(db, project_id: str, force: bool = False) -> None:
+    """Registra los rasters que dejó en el disco compartido la otra instalación.
+
+    Recorre el Samba: como mucho una vez por minuto por proyecto, salvo `force`.
+    """
+    import time
+
+    now = time.monotonic()
+    if not force and now - _adopted.get(project_id, -_ADOPT_EVERY) < _ADOPT_EVERY:
+        return
+    _adopted[project_id] = now
     folder = settings.projects_dir / project_id
     if not folder.is_dir():
         return

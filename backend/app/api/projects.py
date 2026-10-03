@@ -29,7 +29,7 @@ from app.services.cultivo import analysis_geometry
 from app.services.downloads import download_name
 from app.services.flight import as_utc, duration_seconds, ensure_project_context, weather_dict
 from app.services.indices import histogram
-from app.services.informe import save_report_inputs, write_report
+from app.services.informe import report_path, run_report, save_report_inputs
 from app.services.layers import (
     KIND_FILES,
     adopt_shared_rasters,
@@ -273,7 +273,7 @@ def layer_histogram(
     return HistogramOut(kind=kind, **data)
 
 
-@router.post("/{project_id}/reports/pdf")
+@router.post("/{project_id}/reports/pdf", response_model=TaskStartOut)
 def create_report(
     project_id: str,
     payload: ReportRequest,
@@ -284,10 +284,20 @@ def create_report(
     # El visor baja el informe pero no cambia las notas ni el cielo guardados.
     if user.role in {"admin", "editor"}:
         save_report_inputs(db, project, payload)
-    dest = write_report(db, project, payload)
+    project_id = project.id
+    task = start_task(project_id, lambda: run_report(project_id, payload))
+    return TaskStartOut(id=task.id, status=task.status)
+
+
+@router.get("/{project_id}/reports/{name}")
+def download_report(project_id: str, name: str, filename: str = Query("informe.pdf")):
+    path = report_path(project_id, name)
+    if path is None:
+        raise HTTPException(status_code=404, detail="El informe ya se descargó o no existe")
+    # Se borra apenas sale: el informe no queda en el servidor.
     return FileResponse(
-        dest,
+        path,
         media_type="application/pdf",
-        filename=download_name(project.name, "pdf"),
-        background=BackgroundTask(dest.unlink, missing_ok=True),
+        filename=download_name(Path(filename).stem, "pdf"),
+        background=BackgroundTask(path.unlink, missing_ok=True),
     )

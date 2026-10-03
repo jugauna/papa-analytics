@@ -363,12 +363,15 @@ export const api = {
       samples_per_zone?: number;
     },
   ) => {
-    const res = await req(`/api/projects/${projectId}/reports/pdf`, {
+    // Se arma en segundo plano y se baja una vez: el servidor lo borra al enviarlo.
+    const task = await req(`/api/projects/${projectId}/reports/pdf`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
-    });
-    return blob(res);
+    }).then(parse<{ id: string }>);
+    const done = await waitTask<{ file: string; filename: string }>(projectId, task.id);
+    const query = new URLSearchParams({ filename: done.filename });
+    return blob(await req(`/api/projects/${projectId}/reports/${done.file}?${query}`));
   },
 };
 

@@ -103,6 +103,32 @@ def save_report_inputs(db: Session, project: Project, payload: ReportRequest) ->
     db.refresh(project)
 
 
+REPORT_NAME = re.compile(r"^[0-9a-f-]{36}-[0-9a-f]{12}\.pdf$")
+
+
+def run_report(project_id: str, payload: ReportRequest) -> dict:
+    """Corre en segundo plano: un informe con muchas capas pasa los 100 s de Cloudflare."""
+    from app.core.db import SessionLocal
+    from app.services.downloads import download_name
+    from app.services.store import load_project
+
+    db = SessionLocal()
+    try:
+        project = load_project(db, project_id)
+        dest = write_report(db, project, payload)
+        return {"file": dest.name, "filename": download_name(project.name, "pdf")}
+    finally:
+        db.close()
+
+
+def report_path(project_id: str, name: str) -> Path | None:
+    """El PDF ya armado, solo si es de ese proyecto y tiene el nombre que le dimos."""
+    if not REPORT_NAME.match(name) or not name.startswith(f"{project_id}-"):
+        return None
+    path = settings.reports_dir / name
+    return path if path.is_file() else None
+
+
 def write_report(db: Session, project: Project, payload: ReportRequest) -> Path:
     project = ensure_project_context(db, project)
     zones = db.query(Zone).filter(Zone.project_id == project.id).all()

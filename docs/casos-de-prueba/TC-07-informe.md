@@ -8,3 +8,4 @@ Comprueba CU-07.
 4. Con dos vuelos del mismo lote con la curva actualizada. Resultado: la página Cultivo trae la curva; la canopia va de 0 a 100 % y los números usan coma decimal.
 5. Elegir "3 por zona" en Puntos de muestreo. Resultado: una página con los puntos y sus coordenadas, los mismos que en el panel Cultivo.
 6. Dos personas exportan el PDF del mismo proyecto a la vez. Resultado: cada una baja su informe completo.
+7. Exportar el PDF de un proyecto con mosaico grande por https://papa-analytics.jugauna.com. Resultado: aparece "Generando PDF…" y baja el informe sin error 524, aunque tarde más de un minuto.

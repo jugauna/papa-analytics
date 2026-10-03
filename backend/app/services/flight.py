@@ -231,11 +231,20 @@ def apply_flight_meta(db, project_id: str, folder: Path | None = None) -> Projec
     return project
 
 
+CONTEXT_RETRY = timedelta(minutes=10)
+
+
 def ensure_project_context(db, project: Project) -> Project:
+    """Completa fecha, centro y clima del vuelo. Sin datos, vuelve a buscar recién a los 10 minutos."""
     needs_flight = project.flight_started_at is None or project.flight_lat is None
     needs_weather = bool(project.flight_started_at and project.flight_lat is not None and not project.weather_json)
     if not needs_flight and not needs_weather:
         return project
+    now = datetime.now(timezone.utc)
+    checked = as_utc(project.context_checked_at)
+    if checked and now - checked < CONTEXT_RETRY:
+        return project
+    project.context_checked_at = now
     if needs_flight:
         try:
             apply_flight_meta(db, project.id)

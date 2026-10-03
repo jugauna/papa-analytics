@@ -86,6 +86,8 @@ class Project(Base):
     dose_product: Mapped[str] = mapped_column(String(80), default="")
     dose_unit: Mapped[str] = mapped_column(String(8), default="kg")
     dose_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Última vez que se buscaron fecha, centro y clima del vuelo. Evita recorrer el disco en cada apertura.
+    context_checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=_now, onupdate=_now)
 
