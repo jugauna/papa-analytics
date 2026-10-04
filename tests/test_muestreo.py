@@ -96,3 +96,16 @@ def test_las_manchitas_no_reciben_puntos():
     assert elegido.equals(parche)
     # Sin parches caminables queda el más grande.
     assert _patches(unary_union([box(0, 0, 1, 1), box(5, 5, 7, 7)])).equals(box(5, 5, 7, 7))
+
+
+def test_parches_chicos_en_puntas_de_un_lote_grande_no_llenan_la_memoria():
+    """Dos parches de 6 x 6 m en puntas opuestas de 5 km: sin tope, la grilla de candidatos
+    pedía unos 2.000 millones de puntos y el muestreo llenaba la memoria del servidor."""
+    import time
+
+    zona = unary_union([box(0, 0, 6, 6), box(4994, 4994, 5000, 5000)])
+    inicio = time.monotonic()
+    puntos = spread_points(zona, 3)
+    assert time.monotonic() - inicio < 5
+    assert len(set(puntos)) == 3
+    assert all(zona.contains(Point(x, y)) for x, y in puntos)

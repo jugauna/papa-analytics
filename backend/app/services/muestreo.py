@@ -21,6 +21,10 @@ INSET_M = 5.0
 # Un parche más chico que esto (5 x 5 m) no es un lugar para muestrear: es ruido del índice.
 MIN_PATCH_M2 = 25.0
 CANDIDATES = 2000
+# Tope de la grilla de candidatos sobre la caja de la zona. Sin tope, una zona de pocos parches
+# chicos en puntas opuestas de un lote grande (poco suelo en un lote verde) pedía miles de
+# millones de candidatos y el muestreo llenaba la memoria del servidor.
+MAX_GRID = 200_000
 # Peso de la distancia al borde frente a la distancia entre puntos. Más alto, más pegado al borde.
 EDGE_WEIGHT = 3.0
 
@@ -30,15 +34,18 @@ def spread_points(geom, count: int) -> list[tuple[float, float]]:
     if geom.is_empty or count <= 0:
         return []
     minx, miny, maxx, maxy = geom.bounds
-    step = max((geom.area / CANDIDATES) ** 0.5, 0.5)
+    step = max((geom.area / CANDIDATES) ** 0.5, ((maxx - minx) * (maxy - miny) / MAX_GRID) ** 0.5, 0.5)
     xs, ys = np.meshgrid(np.arange(minx + step / 2, maxx, step), np.arange(miny + step / 2, maxy, step))
     xs, ys = xs.ravel(), ys.ravel()
     shapely.prepare(geom)
     inside = shapely.contains_xy(geom, xs, ys)
     xs, ys = xs[inside], ys[inside]
-    if xs.size == 0:
-        point = geom.representative_point()
-        return [(point.x, point.y)]
+    if xs.size < count:
+        # Parches más chicos que el paso de la grilla: un punto adentro de cada uno, de mayor a menor.
+        parts = sorted(getattr(geom, "geoms", [geom]), key=lambda part: part.area, reverse=True)
+        extra = [part.representative_point() for part in parts[: count - xs.size]]
+        xs = np.concatenate([xs, [point.x for point in extra]])
+        ys = np.concatenate([ys, [point.y for point in extra]])
     edge = shapely.distance(shapely.points(xs, ys), geom.boundary)
     chosen = [int(np.argmax(edge))]
     nearest = np.hypot(xs - xs[chosen[0]], ys - ys[chosen[0]])
