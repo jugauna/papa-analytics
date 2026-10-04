@@ -62,27 +62,22 @@ function cdfAt(hist: Histogram, value: number): number {
   return acc / total;
 }
 
-function equalizedColormap(
-  name: string,
-  hist: Histogram,
-  range: [number, number],
-  solid: boolean,
-): Record<string, [number, number, number, number]> {
+// TiTiler estira el rango elegido a 0..255 (rescale) y usa el colormap como tabla exacta: un
+// valor que no está en la tabla queda transparente. Por eso van los 256 valores (antes eran 17 y
+// casi todo el índice salía transparente), cada uno con el color de su lugar en el histograma
+// acumulado. Los de fuera de rango ya los resuelve el rescale (sólido) o la expresión (nodata).
+// En hexadecimal, para que la dirección de la tesela no pase los 16 KB que acepta uvicorn.
+function equalizedColormap(name: string, hist: Histogram, range: [number, number]): Record<string, string> {
   const ramp = RAMPS[name] || RAMPS.rdylgn;
-  const lo = hist.bins[0] ?? hist.min;
-  const hi = hist.bins[hist.bins.length - 1] ?? hist.max;
-  const span = hi - lo || 1;
-  const stops: Record<string, [number, number, number, number]> = {};
-  for (let step = 0; step <= 16; step++) {
-    const t = step / 16;
-    const value = lo + span * t;
-    const outside = value < range[0] || value > range[1];
-    const colorT = cdfAt(hist, value);
-    const [r, g, b] = lerpColor(ramp, colorT);
-    const alpha = !solid && outside ? 0 : 255;
-    stops[String(Math.round(t * 255))] = [r, g, b, alpha];
+  const span = range[1] - range[0] || 1;
+  const hex = (n: number) => n.toString(16).padStart(2, "0");
+  const table: Record<string, string> = {};
+  for (let index = 0; index <= 255; index++) {
+    const value = range[0] + (span * index) / 255;
+    const [r, g, b] = lerpColor(ramp, cdfAt(hist, value));
+    table[String(index)] = `#${hex(r)}${hex(g)}${hex(b)}`;
   }
-  return stops;
+  return table;
 }
 
 const INDEX_KINDS = new Set(["vari", "tgi", "ndvi", "ndre"]);
@@ -101,7 +96,7 @@ export function tileUrl(
   const canEqualize = equalize && histogram && histogram.max > histogram.min && histogram.kind === layer.kind;
   if (canEqualize && histogram) {
     url = url.replace(/rescale=[^&]+/, `rescale=${variRange[0]},${variRange[1]}`);
-    const cmap = encodeURIComponent(JSON.stringify(equalizedColormap(colormap, histogram, variRange, solid)));
+    const cmap = encodeURIComponent(JSON.stringify(equalizedColormap(colormap, histogram, variRange)));
     url = url.replace(/colormap_name=[^&]+/, `colormap=${cmap}`);
     if (!solid) {
       const expr = `where((b1<${variRange[0]})|(b1>${variRange[1]}),-9999,b1)`;
