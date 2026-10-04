@@ -140,3 +140,14 @@ def test_la_fecha_del_vuelo_se_carga_a_mano(login):
     # Un cambio de otra cosa no toca la fecha.
     client.patch(f"/api/projects/{pid}", json={"flight_started_at": "2026-09-20T12:00:00Z"})
     assert client.patch(f"/api/projects/{pid}", json={"notes": "x"}).json()["flight_started_at"].startswith("2026-09-20")
+
+
+def test_el_proyecto_devuelve_el_nombre_del_lote(login):
+    """ProjectOut.field_name se completa con el lote guardado (antes salía siempre vacío)."""
+    editor = login("editor")
+    pid = editor.post("/api/projects", json={"name": "Con lote"}).json()["id"]
+    assert editor.get(f"/api/projects/{pid}").json()["field_name"] == ""
+    respuesta = editor.patch(f"/api/projects/{pid}", json={"field_name": "Lote Norte"})
+    assert respuesta.status_code == 200 and respuesta.json()["field_name"] == "Lote Norte"
+    assert editor.get(f"/api/projects/{pid}").json()["field_name"] == "Lote Norte"
+    assert any(p["field_name"] == "Lote Norte" for p in editor.get("/api/projects").json())

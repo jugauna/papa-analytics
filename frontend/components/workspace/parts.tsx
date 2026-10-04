@@ -83,18 +83,16 @@ export function EmptyMap({
   canEdit,
   onFlight,
   onUpload,
-  onSample,
 }: {
   canEdit: boolean;
   onFlight: () => void;
   onUpload: (file: File) => void;
-  onSample: () => void;
 }) {
   return (
     <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
       <div className="pointer-events-auto rounded-xl border border-ink-600 bg-ink-800/95 p-6 text-center">
         <p className="text-sm">
-          {canEdit ? "Importá un GeoTIFF, procesá un vuelo o usá una muestra." : "Este proyecto todavía no tiene ortomosaico."}
+          {canEdit ? "Importá un GeoTIFF o procesá un vuelo." : "Este proyecto todavía no tiene ortomosaico."}
         </p>
         {canEdit && (
           <div className="mt-4 flex flex-wrap justify-center gap-2">
@@ -110,9 +108,6 @@ export function EmptyMap({
                 onChange={(e) => e.target.files?.[0] && onUpload(e.target.files[0])}
               />
             </label>
-            <button onClick={onSample} className="rounded-md border border-ink-500 px-3 py-1.5 text-xs">
-              Mosaico de prueba
-            </button>
           </div>
         )}
       </div>

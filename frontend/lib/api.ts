@@ -232,9 +232,6 @@ export const api = {
     return parse<Layer>(res);
   },
 
-  createSample: (projectId: string) =>
-    req(`/api/projects/${projectId}/rasters/sample`, { method: "POST" }).then(parse<Project>),
-
   generateIndices: async (projectId: string, indices: string[]) => {
     const task = await req(`/api/projects/${projectId}/indices`, {
       method: "POST",

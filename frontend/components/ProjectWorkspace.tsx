@@ -222,12 +222,6 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
       await load();
     }, "Error al importar");
 
-  const sample = () =>
-    run("Generando mosaico de prueba…", async () => {
-      await api.createSample(projectId);
-      await load();
-    }, "Error");
-
   async function generateIndex() {
     const indices = INDEX_KINDS.filter(
       (kind) => ({ vari: wantVari, tgi: wantTgi, ndvi: wantNdvi, ndre: wantNdre })[kind],
@@ -405,7 +399,6 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
             onGenerate={generateIndex}
             busy={Boolean(busy)}
             onUpload={upload}
-            onSample={sample}
             showFlight={flight.showFlight}
             setShowFlight={flight.setShowFlight}
             odm={flight.odm}
@@ -471,7 +464,6 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
               canEdit={canEdit}
               onFlight={() => flight.setShowFlight(true)}
               onUpload={(file) => upload(file, "orthomosaic")}
-              onSample={sample}
             />
           )}
         </div>

@@ -34,7 +34,6 @@ export function LayerPanel({
   onGenerate,
   busy,
   onUpload,
-  onSample,
   showFlight,
   setShowFlight,
   odm,
@@ -73,7 +72,6 @@ export function LayerPanel({
   onGenerate: () => void;
   busy: boolean;
   onUpload: (file: File, kind: "orthomosaic" | "dsm") => void;
-  onSample: () => void;
   showFlight: boolean;
   setShowFlight: (v: boolean) => void;
   odm: OdmStatus | null;
@@ -398,9 +396,6 @@ export function LayerPanel({
             onChange={(e) => e.target.files?.[0] && onUpload(e.target.files[0], "dsm")}
           />
         </label>
-        <button onClick={onSample} className="w-full text-[11px] text-zinc-500 hover:text-zinc-300">
-          Crear mosaico de prueba
-        </button>
         </>
         )}
       </div>

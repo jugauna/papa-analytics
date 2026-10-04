@@ -3,13 +3,13 @@ from shutil import copyfileobj, rmtree
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, object_session, selectinload
 from starlette.background import BackgroundTask
 
 from app.api.deps import get_current_user, get_project, require_editor
 from app.core.config import settings
 from app.core.db import get_db
-from app.models import Project, User, Zone
+from app.models import Field, Project, User, Zone
 from app.schemas import (
     HistogramOut,
     IndexRequest,
@@ -39,7 +39,6 @@ from app.services.layers import (
     layer_out,
     upsert_layer,
 )
-from app.services.sample_raster import write_sample_field
 from app.services.seguimiento import apply_dose_product, assign_field
 from app.services.weather import normalize_sky
 
@@ -50,6 +49,15 @@ def _titiler_public(host_hint: str | None) -> str:
     if host_hint:
         return host_hint.rstrip("/")
     return "http://localhost:8080"
+
+
+def _field_name(project: Project) -> str:
+    """Nombre del lote guardado (Project no tiene la relación; como CultivoOut en seguimiento)."""
+    if not project.field_id:
+        return ""
+    db = object_session(project)
+    field = db.get(Field, project.field_id) if db is not None else None
+    return field.name if field else ""
 
 
 def _project_out(project: Project) -> ProjectOut:
@@ -74,6 +82,7 @@ def _project_out(project: Project) -> ProjectOut:
         weather=WeatherOut(**weather) if weather else None,
         weather_sky=project.weather_sky or "",
         field_id=project.field_id or "",
+        field_name=_field_name(project),
         buffer_m=project.buffer_m or 0,
         canopy_pct=project.canopy_pct,
         canopy_kind=project.canopy_kind or "",
@@ -218,22 +227,6 @@ def upload_raster(
     db.commit()
     db.refresh(layer)
     return layer_out(layer, _titiler_public(titiler))
-
-
-@router.post("/{project_id}/rasters/sample", response_model=ProjectDetail)
-def create_sample(
-    project_id: str,
-    titiler: str | None = Query(default=None),
-    db: Session = Depends(get_db),
-    _: User = Depends(require_editor),
-):
-    project = get_project(db, project_id)
-    folder = project_dir(settings.data_dir, project.id)
-    rgb, dsm = write_sample_field(folder)
-    upsert_layer(db, project.id, "orthomosaic", rgb, "muestra_ortomosaico.tif")
-    upsert_layer(db, project.id, "dsm", dsm, "muestra_dsm.tif")
-    db.commit()
-    return _detail(_with_children(db, project.id), _titiler_public(titiler))
 
 
 @router.post("/{project_id}/indices", response_model=TaskStartOut)
