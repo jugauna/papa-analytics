@@ -150,7 +150,7 @@ def create_job(
     ok, detail = odm_available()
     if not ok:
         hint = (
-            "Encendé la Yoga y en la carpeta del proyecto: docker compose --profile odm up -d"
+            "Encendé la Yoga: el cosido para la web lo hace Surco (Papa Field → Configuración → Cosido para la web)"
             if odm_is_remote()
             else "Levantá NodeODM con: docker compose --profile odm up -d"
         )

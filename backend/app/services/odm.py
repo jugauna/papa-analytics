@@ -95,6 +95,16 @@ def odm_label() -> str:
     return "Yoga" if odm_is_remote() else "NodeODM"
 
 
+def odm_engine() -> str:
+    """El motor que contesta en NODEODM_URL: "odm" (NodeODM) o "surco" (Surco de Papa Field, en
+    la Yoga, con la misma API). Vacío si no contesta."""
+    try:
+        with _client(timeout=3.0) as client:
+            return str(client.get("/info").json().get("engine") or "")
+    except Exception:
+        return ""
+
+
 def odm_available() -> tuple[bool, str]:
     name = odm_label()
     try:

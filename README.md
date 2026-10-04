@@ -34,7 +34,7 @@ En internet (Ubuntu + Cloudflare): el frontend escucha solo en `127.0.0.1:3000`.
 
 **Copia de la base:** el backend copia `papa.db` una vez por día a `/mnt/vuelos/backups` (en esta PC, `backups/`) y guarda las últimas 14. Para volver a una copia: `docker compose stop backend`, reemplazar `data/papa.db` por la copia y `docker compose start backend`.
 
-**Cosida:** una sola app (https://papa-analytics.jugauna.com). NodeODM corre en la Yoga (`docker compose --profile odm up -d`, puerto 3001 en LAN). En el Ubuntu, `.env` con `NODEODM_URL=http://<IP-YOGA>:3001`. Si la notebook está apagada, el botón queda en “Motor Yoga apagado”.
+**Cosida:** una sola app (https://papa-analytics.jugauna.com). El motor corre en la Yoga, puerto 3001 en LAN: **Surco**, el motor de Papa Field, con la misma API que NodeODM (en Papa Field: Configuración → Cosido para la web; `pythonw -m papa_field.nodo`). Es más rápido que OpenDroneMap y cose RGB y multiespectral. NodeODM sigue sirviendo igual (`docker compose --profile odm up -d`), pero no los dos a la vez en el mismo puerto. En el Ubuntu, `.env` con `NODEODM_URL=http://<IP-YOGA>:3001`. Si la notebook está apagada, el botón queda en “Motor Yoga apagado”.
 
 En esta PC: [http://localhost:3000](http://localhost:3000). El puerto 3000 no queda abierto a la LAN.
 
@@ -49,7 +49,7 @@ Los proyectos quedan en `./data` (SQLite + COGs). No se borran al bajar los cont
 ## Uso (flujo del MVP)
 
 1. **Nuevo proyecto** en la galería.
-2. Importá un GeoTIFF RGB, o **Procesar vuelo** (fotos DJI → NodeODM), o **Mosaico de prueba**.
+2. Importá un GeoTIFF RGB o **Procesar vuelo** (fotos DJI → NodeODM).
 3. En el visor: capas, opacidad, basemap satelital.
 4. **Área** o **Rectángulo** para delimitar el lote. Se calcula ha y m².
 5. **Generador de índice** → VARI (TGI opcional). Paleta, histograma y sliders de rango.

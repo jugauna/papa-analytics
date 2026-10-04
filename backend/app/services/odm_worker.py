@@ -24,6 +24,7 @@ from app.services.odm import (
     list_images,
     normalize_info,
     odm_available,
+    odm_engine,
     task_info,
     upload_images,
 )
@@ -133,7 +134,9 @@ def _run(job_id: str) -> None:
             db.commit()
 
         if job.status in {"queued", "uploading"}:
-            if job.preset == "rapido" and sensor == "rgb":
+            # Surco busca los puntos en su propia copia achicada y necesita las fotos enteras,
+            # con su XMP (calibración de fábrica de la lente y ángulo de la cámara): no se achican.
+            if job.preset == "rapido" and sensor == "rgb" and odm_engine() != "surco":
                 _set(job, status="uploading", message="Redimensionando fotos a 2048 px…", image_count=len(images))
                 db.commit()
                 downscale_jpegs(images, 2048)
