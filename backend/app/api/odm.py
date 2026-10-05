@@ -22,6 +22,7 @@ from app.services.odm import (
     image_sensor,
     list_images,
     odm_available,
+    odm_engine,
     odm_is_remote,
     odm_label,
     resolve_incoming,
@@ -92,6 +93,7 @@ def odm_status():
     return OdmStatusOut(
         available=ok,
         url=settings.nodeodm_url,
+        engine=odm_engine() if ok else "",
         remote=odm_is_remote(),
         label=odm_label(),
         detail=detail,

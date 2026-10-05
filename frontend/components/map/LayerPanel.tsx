@@ -98,6 +98,8 @@ export function LayerPanel({
     const active = job && !["completed", "failed", "canceled"].includes(job.status);
     const chosenFolder = incoming.find((folder) => folder.name === selectedIncoming);
     const skipped = chosenFolder ? (sensor === "rgb" ? chosenFolder.ms : chosenFolder.rgb) : 0;
+    // Surco no achica las fotos y siempre deja el DSM: "rapido" y "notebook" le dan lo mismo.
+    const surco = odm?.engine === "surco";
     return (
       <aside className={`flex h-full min-h-0 w-full flex-col border-r border-ink-700 bg-ink-850 ${className}`}>
         <div className="flex items-center justify-between border-b border-ink-700 px-3 py-3">
@@ -115,22 +117,33 @@ export function LayerPanel({
             }`}
           >
             {odm?.available
-              ? `Motor ${odm.label || "NodeODM"} en línea`
+              ? surco
+                ? `Surco en la ${odm.label || "Yoga"}, en línea`
+                : `Motor ${odm.label || "NodeODM"} en línea`
               : odm?.remote
-                ? "Motor Yoga apagado. En la notebook: docker compose --profile odm up -d"
+                ? "Motor Yoga apagado. En la Yoga: abrí Papa Field → Configuración → Cosido para la web"
                 : "NodeODM apagado. En la raíz: docker compose --profile odm up -d"}
           </div>
           <label className="block text-xs text-zinc-400">
             Calidad
             <select
-              value={preset}
+              value={surco && preset === "notebook" ? "rapido" : preset}
               disabled={sensor === "ms"}
               onChange={(e) => setPreset(e.target.value)}
               className="mt-1 w-full rounded-md border border-ink-600 bg-ink-800 px-2 py-1.5 text-sm disabled:opacity-40"
             >
-              <option value="rapido">Rápido (sin DSM, fotos a 2048)</option>
-              <option value="notebook">Notebook (con DSM, 5 cm)</option>
-              <option value="calidad">Calidad (más lento)</option>
+              {surco ? (
+                <>
+                  <option value="rapido">Rápido (con DSM)</option>
+                  <option value="calidad">Calidad (más lento, más detalle)</option>
+                </>
+              ) : (
+                <>
+                  <option value="rapido">Rápido (sin DSM, fotos a 2048)</option>
+                  <option value="notebook">Notebook (con DSM, 5 cm)</option>
+                  <option value="calidad">Calidad (más lento)</option>
+                </>
+              )}
             </select>
           </label>
           <label className="block text-xs text-zinc-400">

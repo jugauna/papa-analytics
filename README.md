@@ -9,7 +9,7 @@ Se instala en esta PC o en otra con Docker. No sube vuelos a la nube.
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows, Mac o Linux)
 - Navegador moderno
 - Para **solo ver** GeoTIFFs ya procesados: 8 GB RAM alcanzan
-- NodeODM (cosido de fotos crudas): opcional, ver más abajo. En una notebook de 32 GB alcanza para vuelos chicos/medianos.
+- Cosido de fotos crudas: opcional. Lo hace **Surco** en la Yoga (ver Cosida, abajo); NodeODM en Docker sigue sirviendo como alternativa.
 
 ## Instalar en este equipo o en otro
 
@@ -49,7 +49,7 @@ Los proyectos quedan en `./data` (SQLite + COGs). No se borran al bajar los cont
 ## Uso (flujo del MVP)
 
 1. **Nuevo proyecto** en la galería.
-2. Importá un GeoTIFF RGB o **Procesar vuelo** (fotos DJI → NodeODM).
+2. Importá un GeoTIFF RGB o **Procesar vuelo** (fotos DJI → Surco en la Yoga).
 3. En el visor: capas, opacidad, basemap satelital.
 4. **Área** o **Rectángulo** para delimitar el lote. Se calcula ha y m².
 5. **Generador de índice** → VARI (TGI opcional). Paleta, histograma y sliders de rango.
@@ -64,7 +64,7 @@ Los GeoTIFFs grandes (1–3 GB) se convierten a COG en el backend. La primera im
 | Frontend (Next.js) | 127.0.0.1:3000 | UI + proxy API/tiles (túnel Cloudflare) |
 | Backend (FastAPI) | 127.0.0.1:8000 | Proyectos, VARI, zonas, PDF, login |
 | TiTiler | 127.0.0.1:8080 | Teselas XYZ de los COG |
-| NodeODM | 3001 | Fotogrametría en la Yoga (LAN, `--profile odm`). No va por Cloudflare. |
+| Surco o NodeODM | 3001 | Cosido en la Yoga (LAN): Surco desde Papa Field, o NodeODM con `--profile odm`. No va por Cloudflare. |
 
 API: [http://localhost:8000/docs](http://localhost:8000/docs)
 
@@ -77,7 +77,7 @@ data/        GeoTIFFs, COGs, papa.db (gitignored)
 docker-compose.yml
 ```
 
-## Generar ortomosaico en esta notebook (NodeODM)
+## Generar ortomosaico con NodeODM en Docker (alternativa a Surco)
 
 Con Docker Desktop + WSL2 los sliders de RAM no existen. En `C:\Users\<usuario>\.wslconfig`:
 

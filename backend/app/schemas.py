@@ -214,7 +214,7 @@ class TaskOut(BaseModel):
 class OdmStatusOut(BaseModel):
     available: bool
     url: str
-    engine: str = "NodeODM"
+    engine: str = ""  # "surco", "odm" o vacío si el motor no contesta
     remote: bool = False
     label: str = "NodeODM"
     detail: str = ""
