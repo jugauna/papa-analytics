@@ -120,7 +120,7 @@ docker compose run --rm backend python -c "from alembic.config import Config; fr
 
 ## Versión
 
-La versión está en `backend/app/version.py` (`1.0.0`) y se sube con cada cambio que llega a server1: el último número para arreglos, el del medio para funciones nuevas. La barra de sesión muestra `v1.0.0 · <commit>` (al pasar el mouse, la fecha del armado); también `/api/version` y `/health`. El commit lo ponen `scripts/server-up.sh` y `scripts/local-up.ps1`; con `+cambios` si se armó con cambios sin commitear, y vacío si se armó con `docker compose` a mano. Papa Field (la desktop) muestra la misma versión en Configuración.
+La versión está en `backend/app/version.py` y se sube con cada cambio que llega a server1: el último número para arreglos, el del medio para funciones nuevas. Se ve arriba a la derecha, junto al avatar (`v1.0.1 · <commit>`; en el celular sin el commit), completa en el menú del avatar y debajo del formulario de login; al pasar el mouse, la fecha del armado. También `/api/version` y `/health`. El commit lo ponen `scripts/server-up.sh` y `scripts/local-up.ps1`; con `+cambios` si se armó con cambios sin commitear, y vacío si se armó con `docker compose` a mano. Papa Field (la desktop) muestra la misma versión en Configuración.
 
 ## Casos y pruebas
 
