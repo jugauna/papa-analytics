@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
+import { AppVersion } from "@/components/AppVersion";
 import type { AuthUser } from "@/lib/types";
 
 type NavId = "proyectos" | "deposito" | "usuarios" | "visor";
@@ -89,6 +90,7 @@ export function AppHeader({
           ))}
       </nav>
       <div className="flex items-center justify-end gap-2" ref={menuRef}>
+        <AppVersion className="text-[11px] text-zinc-500" />
         <div className="relative">
           <button
             type="button"
@@ -109,6 +111,9 @@ export function AppHeader({
                   <div className="truncate text-sm font-medium text-zinc-100">{user.username}</div>
                   <div className="text-[11px] text-zinc-400">{ROLE_LABEL[user.role] || user.role}</div>
                 </div>
+              </div>
+              <div className="mt-3 border-t border-ink-600 pt-2 text-[11px] text-zinc-500">
+                Papa Analytics <AppVersion withCommit />
               </div>
             </div>
           )}

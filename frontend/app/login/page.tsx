@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
+import { AppVersion } from "@/components/AppVersion";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -88,6 +89,9 @@ export default function LoginPage() {
         >
           {busy ? "Entrando…" : setup ? "Crear administrador" : "Entrar"}
         </button>
+        <p className="mt-4 text-center text-[11px] text-zinc-600">
+          Papa Analytics <AppVersion withCommit />
+        </p>
       </form>
     </div>
   );
