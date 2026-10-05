@@ -13,6 +13,12 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 
+# Los pasa docker compose (scripts/server-up.sh, scripts/local-up.ps1); vacíos si no.
+ARG GIT_COMMIT=""
+ARG BUILD_DATE=""
+ENV GIT_COMMIT=$GIT_COMMIT
+ENV BUILD_DATE=$BUILD_DATE
+
 ENV PYTHONUNBUFFERED=1
 ENV MPLBACKEND=Agg
 

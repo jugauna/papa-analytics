@@ -1,4 +1,5 @@
 import type {
+  AppVersion,
   AuthUser,
   Cultivo,
   SamplePoint,
@@ -74,6 +75,7 @@ async function parse<T>(res: Response, authRedirect = true): Promise<T> {
 
 export const api = {
   health: () => req("/health").then((res) => parse<{ ok: boolean; odm?: boolean; odm_detail?: string }>(res, false)),
+  version: () => req("/api/version").then((res) => parse<AppVersion>(res, false)),
 
   authStatus: () => req("/api/auth/status").then((res) => parse<{ needs_setup: boolean }>(res, false)),
 

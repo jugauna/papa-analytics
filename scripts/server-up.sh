@@ -21,6 +21,14 @@ if [[ -d /mnt/vuelos ]]; then
   fi
 fi
 
+# Qué se arma: lo muestra la web en la barra de sesión (/api/version).
+GIT_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || true)"
+if [[ -n "$GIT_COMMIT" ]] && ! git diff --quiet HEAD 2>/dev/null; then
+  GIT_COMMIT="${GIT_COMMIT}+cambios"
+fi
+BUILD_DATE="$(date -u +%Y-%m-%dT%H:%MZ)"
+export GIT_COMMIT BUILD_DATE
+
 COMPOSE=(docker compose -f docker-compose.yml)
 if [[ -f docker-compose.server.yml && -d /mnt/vuelos/crudo ]]; then
   COMPOSE+=(-f docker-compose.server.yml)

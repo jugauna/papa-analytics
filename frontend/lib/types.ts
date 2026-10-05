@@ -1,5 +1,11 @@
 export type UserRole = "admin" | "editor" | "visor";
 
+export type AppVersion = {
+  version: string;
+  commit: string;
+  built: string;
+};
+
 export type AuthUser = {
   id: string;
   username: string;

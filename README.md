@@ -20,6 +20,8 @@ Se instala en esta PC o en otra con Docker. No sube vuelos a la nube.
 docker compose up -d --build
 ```
 
+En Windows, mejor `powershell -ExecutionPolicy Bypass -File scripts\local-up.ps1`: hace lo mismo y deja el commit a la vista (ver **Versión**).
+
 3. Abrí [http://localhost:3000](http://localhost:3000)
 
 La primera vez crea el **administrador** (usuario + contraseña de 8+). Después: **Usuarios** en el header para dar de alta editor/visor.
@@ -28,7 +30,7 @@ En internet (Ubuntu + Cloudflare): el frontend escucha solo en `127.0.0.1:3000`.
 
 1. En Cloudflare Zero Trust → Networks → Tunnels, creá un túnel y un hostname `papa-analytics.jugauna.com` → servicio `http://frontend:3000`.
 2. En el Ubuntu, `.env` con `AUTH_SECRET` largo, `COOKIE_SECURE=true`, `CORS_ORIGINS=https://papa-analytics.jugauna.com` y `CLOUDFLARE_TUNNEL_TOKEN=...`.
-3. `docker compose --profile cloudflare up -d --build`
+3. `scripts/server-up.sh` (hace `docker compose --profile cloudflare up -d --build` con el commit y la fecha del armado)
 
 **Depósito:** el analista remoto sube fotos sueltas (no ZIP) en `/deposito`. En el Ubuntu el tera está en `/mnt/vuelos` (Samba `\\192.168.0.206\vuelos` → `P:\`). Crudo en `P:\crudo`, mosaicos de proyectos en `P:\proyectos`.
 
@@ -115,6 +117,10 @@ El esquema lo maneja Alembic (`backend/app/migrations`). Al arrancar, el backend
 ```bash
 docker compose run --rm backend python -c "from alembic.config import Config; from alembic import command; c = Config(); c.set_main_option('script_location', 'app/migrations'); command.revision(c, message='qué cambia', autogenerate=True)"
 ```
+
+## Versión
+
+La versión está en `backend/app/version.py` (`1.0.0`) y se sube con cada cambio que llega a server1: el último número para arreglos, el del medio para funciones nuevas. La barra de sesión muestra `v1.0.0 · <commit>` (al pasar el mouse, la fecha del armado); también `/api/version` y `/health`. El commit lo ponen `scripts/server-up.sh` y `scripts/local-up.ps1`; con `+cambios` si se armó con cambios sin commitear, y vacío si se armó con `docker compose` a mano. Papa Field (la desktop) muestra la misma versión en Configuración.
 
 ## Casos y pruebas
 

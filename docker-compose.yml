@@ -3,6 +3,9 @@ services:
     restart: unless-stopped
     build:
       context: ./backend
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-}
+        BUILD_DATE: ${BUILD_DATE:-}
     ports:
       - "127.0.0.1:8000:8000"
     volumes:

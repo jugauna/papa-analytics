@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import type { AuthUser } from "@/lib/types";
+import type { AppVersion, AuthUser } from "@/lib/types";
 
 const ROLE_LABEL: Record<string, string> = {
   admin: "admin",
@@ -13,6 +14,11 @@ const ROLE_LABEL: Record<string, string> = {
 
 export function SessionBar({ user }: { user: AuthUser }) {
   const router = useRouter();
+  const [version, setVersion] = useState<AppVersion | null>(null);
+
+  useEffect(() => {
+    api.version().then(setVersion).catch(() => setVersion(null));
+  }, []);
 
   async function logout() {
     await api.logout();
@@ -21,6 +27,15 @@ export function SessionBar({ user }: { user: AuthUser }) {
 
   return (
     <div className="flex items-center gap-2 text-[11px] text-zinc-400 sm:gap-3">
+      {version && (
+        <span
+          className="hidden text-zinc-600 md:inline"
+          title={version.built ? `Armada el ${version.built}` : "Sin fecha de armado"}
+        >
+          v{version.version}
+          {version.commit && ` · ${version.commit}`}
+        </span>
+      )}
       <span className="hidden sm:inline">
         {user.username}
         <span className="text-zinc-600"> · {ROLE_LABEL[user.role] || user.role}</span>

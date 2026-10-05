@@ -20,6 +20,7 @@ from app.services.background import fail_interrupted_tasks
 from app.services.backup import start_backups
 from app.services.odm import odm_available
 from app.services.odm_worker import resume_active_jobs
+from app.version import __version__, build_info
 
 
 @asynccontextmanager
@@ -35,7 +36,7 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Papa Analytics GIS", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Papa Analytics GIS", version=__version__, lifespan=lifespan)
 
 
 @app.exception_handler(UserError)
@@ -80,9 +81,16 @@ def health():
     return {
         "ok": True,
         "service": "papa-analytics-backend",
+        "version": __version__,
         "odm": odm_ok,
         "odm_detail": odm_detail,
     }
+
+
+@app.get("/api/version")
+def version():
+    """Versión, commit y fecha del armado; la web la muestra en la barra de sesión."""
+    return build_info()
 
 
 app.include_router(auth_router, prefix="/api/auth", tags=["auth"])
