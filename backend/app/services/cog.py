@@ -19,6 +19,9 @@ def to_cog(src_path: str | Path, dst_path: str | Path) -> Path:
     dst = Path(dst_path)
     dst.parent.mkdir(parents=True, exist_ok=True)
     profile = cog_profiles.get("deflate")
+    # Un campo grande pasa los 4 GB sin comprimir (CAMPO 2027, tres baterías multiespectrales:
+    # 20216 x 15755 x 4 bandas float32) y el TIFF común no llega: GDAL fallaba sin explicar.
+    profile.update(BIGTIFF="IF_SAFER")
     cog_translate(
         str(src_path),
         str(dst),
