@@ -73,3 +73,30 @@ def test_la_foto_grande_se_rechaza_sin_dejar_archivo(deposito, monkeypatch):
     with pytest.raises(ValueError):
         save_flight_file("2026-10-02-prueba", "DJI_0001.JPG", io.BytesIO(b"x" * 101))
     assert list(deposito.iterdir()) == []
+
+
+def test_el_resumen_del_vuelo_cuenta_lo_mismo_con_un_solo_recorrido(deposito):
+    """flight_summary pasó de Path.rglob + stat a os.scandir (25 veces más rápido en el Depósito de la
+    desktop): mismo resultado, con subcarpetas, sensores y archivos que no son fotos."""
+    carpeta = create_flight("2026-10-19-resumen")
+    path = deposito_service.resolve_flight("2026-10-19-resumen")
+    (path / "sub").mkdir()
+    for nombre, contenido in (
+        ("DJI_20260918110250_0001_D.JPG", b"a" * 100),
+        ("DJI_20260918110250_0001_MS_G.TIF", b"b" * 200),
+        ("DJI_20260918110250_0001_MS_NIR.TIF", b"c" * 300),
+        ("vuelo_Timestamp.MRK", b"d" * 50),
+        ("sub/DJI_20260918110251_0002_D.JPG", b"e" * 400),
+    ):
+        (path / nombre).write_bytes(contenido)
+    resumen = deposito_service.flight_summary(path)
+    assert (resumen["files"], resumen["images"], resumen["rgb"], resumen["ms"], resumen["bytes"]) == (5, 4, 2, 2, 1050)
+    assert resumen["name"] == carpeta["name"] == "2026-10-19-resumen"
+    # Una carpeta vacía no falla y usa la fecha de la carpeta.
+    vacia = create_flight("2026-10-19-vacia")
+    assert vacia["files"] == 0 and vacia["updated_at"] is not None
+    # El listado de archivos es solo el primer nivel, ordenado por nombre.
+    listado = deposito_service.list_flight_files("2026-10-19-resumen")
+    assert [f["name"] for f in listado["files"]] == [
+        "DJI_20260918110250_0001_D.JPG", "DJI_20260918110250_0001_MS_G.TIF", "DJI_20260918110250_0001_MS_NIR.TIF", "vuelo_Timestamp.MRK",
+    ]

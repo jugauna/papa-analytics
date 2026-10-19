@@ -6,7 +6,7 @@ o scripts/local-up.ps1). Papa Field (la desktop) importa __version__ y toma el c
 
 import os
 
-__version__ = "1.0.2"
+__version__ = "1.0.3"
 
 
 def build_info() -> dict:
