@@ -329,17 +329,22 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
           current="visor"
           left={
             <div className="flex min-w-0 items-center gap-2">
-              <Link href="/" className="shrink-0 text-zinc-400 hover:text-white" title="Proyectos">
-                ☰
+              <Link
+                href="/"
+                className="shrink-0 px-1 text-zinc-400 hover:text-white"
+                title="Volver a Proyectos"
+                aria-label="Volver a Proyectos"
+              >
+                ←
               </Link>
               {canEdit ? (
                 <input
                   defaultValue={project.name}
                   onBlur={(e) => rename(e.target.value)}
-                  className="min-w-0 max-w-[28vw] truncate bg-transparent text-sm font-medium outline-none lg:max-w-[12rem]"
+                  className="min-w-0 max-w-[45vw] truncate bg-transparent text-sm font-medium outline-none sm:max-w-[28vw] lg:max-w-[12rem]"
                 />
               ) : (
-                <div className="min-w-0 max-w-[28vw] truncate text-sm font-medium">{project.name}</div>
+                <div className="min-w-0 max-w-[45vw] truncate text-sm font-medium sm:max-w-[28vw]">{project.name}</div>
               )}
               <button
                 onClick={() => {
